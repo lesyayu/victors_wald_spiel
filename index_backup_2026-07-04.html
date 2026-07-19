@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Waldspaziergang</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { height:100%; background:#12331b; overflow:hidden;
+    font-family:'Segoe UI',system-ui,sans-serif; -webkit-user-select:none; user-select:none; }
+  #stage { position:fixed; inset:0; touch-action:none; }
+  svg { width:100%; height:100%; display:block; }
+  #hint { position:fixed; bottom:16px; left:50%; transform:translateX(-50%);
+    color:#d8f5d2; background:rgba(10,30,16,.5); padding:8px 18px; border-radius:20px;
+    font-size:13px; pointer-events:none; transition:opacity .8s; z-index:5; }
+  #clockHud { position:fixed; top:14px; right:14px; display:none; z-index:5;
+    background:rgba(10,30,16,.6); backdrop-filter:blur(6px);
+    border:1px solid rgba(255,255,255,.15); border-radius:14px;
+    padding:10px 18px; color:#eafbe9; text-align:right;
+    box-shadow:0 6px 20px rgba(0,0,0,.35); }
+  #clockHud .cp { font-weight:600; font-size:14px; }
+  #clockHud .ct { font-weight:700; font-size:26px; font-variant-numeric:tabular-nums; letter-spacing:1px; }
+  #clockHud small { display:block; opacity:.65; font-size:10px; text-transform:uppercase; letter-spacing:1px; }
+  #healthHud { position:fixed; bottom:16px; right:16px; z-index:5; min-width:160px;
+    background:rgba(10,30,16,.6); backdrop-filter:blur(6px);
+    border:1px solid rgba(255,255,255,.15); border-radius:14px;
+    padding:10px 16px; color:#eafbe9; box-shadow:0 6px 20px rgba(0,0,0,.35); }
+  #healthHud .hlabel { font-size:12px; font-weight:600; margin-bottom:6px; }
+  #healthHud .hbar { height:12px; background:rgba(0,0,0,.35); border-radius:8px; overflow:hidden; }
+  #healthHud #hfill { height:100%; width:100%; border-radius:8px;
+    background:linear-gradient(90deg,#e04b4b,#ff8a8a); transition:width .25s; }
+  #healthHud .hnum { font-size:12px; text-align:right; margin-top:4px; font-variant-numeric:tabular-nums; }
+  #deathScreen { position:fixed; inset:0; z-index:20; display:none;
+    align-items:center; justify-content:center;
+    background:rgba(8,10,20,.72); backdrop-filter:blur(3px); }
+  #deathScreen .dbox { text-align:center; color:#f2eaea;
+    background:rgba(30,12,16,.92); border:1px solid rgba(255,120,120,.3);
+    padding:32px 42px; border-radius:20px; box-shadow:0 20px 60px rgba(0,0,0,.55); }
+  #deathScreen .dtitle { font-size:30px; font-weight:800; color:#ff7a7a; margin-bottom:8px; }
+  #deathScreen .dsub { font-size:14px; opacity:.8; margin-bottom:22px; }
+  #reviveBtn { font-size:17px; font-weight:700; color:#fff; cursor:pointer;
+    border:none; border-radius:12px; padding:12px 28px;
+    background:linear-gradient(90deg,#3f9a4f,#4fb060); box-shadow:0 6px 18px rgba(0,0,0,.35); }
+  #reviveBtn:hover { filter:brightness(1.08); }
+  #reviveBtn:active { transform:translateY(1px); }
+</style>
+</head>
+<body>
+  <div id="stage">
+    <svg id="svg" preserveAspectRatio="xMidYMid slice" viewBox="0 0 800 500">
+      <g id="world"></g>
+      <rect id="night" x="0" y="0" width="800" height="500" fill="#0a1638"
+            opacity="0" pointer-events="none"/>
+    </svg>
+  </div>
+
+  <div id="clockHud">
+    <div class="cp" id="clockPhase">☀️ Tag</div>
+    <div class="ct" id="clockTime">2:00</div>
+    <small>verbleibend</small>
+  </div>
+
+  <div id="healthHud">
+    <div class="hlabel">❤️ Gesundheit</div>
+    <div class="hbar"><div id="hfill"></div></div>
+    <div class="hnum"><span id="hp">100</span> / 100</div>
+  </div>
+
+  <div id="deathScreen">
+    <div class="dbox">
+      <div class="dtitle">Du bist gestorben</div>
+      <div class="dsub">Die Zantlinge haben dich erwischt…</div>
+      <button id="reviveBtn">Wiederbeleben</button>
+    </div>
+  </div>
+
+  <div id="hint">Laufen: WASD/Pfeile · Maus zielt · Klick = schlagen, Doppelklick = stechen · Finde die Uhr 🕐</div>
+
+<script>
+(() => {
+  "use strict";
+  const SVG = "http://www.w3.org/2000/svg";
+  const world = document.getElementById("world");
+
+  const WORLD = { w: 2400, h: 1800 };   // Größe des Waldes
+  const VIEW  = { w: 800,  h: 500 };    // sichtbarer Ausschnitt
+  const rand  = (a,b) => a + Math.random()*(b-a);
+  const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+
+  function el(tag, attrs, parent){
+    const n = document.createElementNS(SVG, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+
+  // ---- Dorf-Maße ----
+  const T=22, GH=52;                             // Mauerdicke, halbe Torhöhe
+  const V={ x0:920, y0:700, x1:1480, y1:1100 };  // Innenraum-Rechteck
+  const VCY=(V.y0+V.y1)/2;
+  const SPAWN={ x:V.x0-240, y:VCY };             // Start im Wald, westlich vom linken Tor
+  function inVillageArea(x,y){ return x>V.x0-T-14 && x<V.x1+T+14 && y>V.y0-T-14 && y<V.y1+T+14; }
+
+  // ---- Boden ----
+  el("rect", { x:0, y:0, width:WORLD.w, height:WORLD.h, fill:"#4a9a52" }, world);
+
+  // ---- Bäume (mit Kollision am Stammfuß) ----
+  const solids = [];
+  const treeNodes = [];                 // für Tiefensortierung
+  const treeLayer = el("g", {}, world);
+  const GREEN  = { dark:"#2f7a3f", mid:"#3f9a4f", light:"#4fb060" };
+  const ORANGE = { dark:"#c9721f", mid:"#e58a28", light:"#f5a63a" };
+  function tree(x,y,s){
+    const c = Math.random() < 2/3 ? ORANGE : GREEN;   // 2/3 orange, 1/3 grün
+    const g = el("g", { transform:`translate(${x} ${y})` }, treeLayer);
+    el("ellipse", { cx:0, cy:8, rx:34*s, ry:14*s, fill:"#1e5a2a", opacity:.35 }, g);
+    el("rect", { x:-7*s, y:-14*s, width:14*s, height:34*s, rx:5*s, fill:"#7a5233" }, g);
+    el("circle", { cx:-18*s, cy:-34*s, r:24*s, fill:c.dark }, g);
+    el("circle", { cx:18*s,  cy:-34*s, r:24*s, fill:c.dark }, g);
+    el("circle", { cx:0,     cy:-52*s, r:30*s, fill:c.mid }, g);
+    el("circle", { cx:-6*s,  cy:-40*s, r:22*s, fill:c.light, opacity:.9 }, g);
+    const solid={ x, y:y+6, r:15*s };
+    solids.push(solid);
+    treeNodes.push({ node:g, baseY:y+20*s, x, y, solid });   // Stammfuß = Tiefen-Referenz
+  }
+
+  // Bäume verteilen, Startbereich in der Mitte frei halten
+  for(let i=0;i<80;i++){
+    let x,y,ok,t=0;
+    do{
+      x=rand(80,WORLD.w-80); y=rand(80,WORLD.h-80); ok=true;
+      if(Math.hypot(x-WORLD.w/2, y-WORLD.h/2)<160) ok=false;
+      for(const s of solids){ if(Math.hypot(x-s.x,y-s.y)<90){ok=false;break;} }
+    } while(!ok && ++t<40);
+    if(ok) tree(x,y, rand(.8,1.4));
+  }
+
+  // ---- Baumstamm mit versteckter Uhr ----
+  let sx, sy, sok, st=0;
+  do{
+    sx=rand(220,WORLD.w-220); sy=rand(220,WORLD.h-220); sok=true;
+    if(Math.hypot(sx-WORLD.w/2, sy-WORLD.h/2)<260) sok=false;   // nicht direkt am Start
+    if(inVillageArea(sx,sy)) sok=false;                          // nicht im Dorf
+    for(const s of solids){ if(Math.hypot(sx-s.x,sy-s.y)<80){sok=false;break;} }
+  } while(!sok && ++st<80);
+  const stumpG = el("g", { transform:`translate(${sx} ${sy})` }, treeLayer);
+  el("ellipse", { cx:0, cy:12, rx:26, ry:9, fill:"#1e5a2a", opacity:.35 }, stumpG);
+  el("rect", { x:-20, y:-4, width:40, height:18, rx:4, fill:"#6e4a2b" }, stumpG);
+  el("ellipse", { cx:0, cy:-4, rx:20, ry:9, fill:"#8a5e38" }, stumpG);
+  el("ellipse", { cx:0, cy:-4, rx:13, ry:5.5, fill:"none", stroke:"#6e4a2b", "stroke-width":2 }, stumpG);
+  el("ellipse", { cx:0, cy:-4, rx:6, ry:2.5, fill:"none", stroke:"#6e4a2b", "stroke-width":1.5 }, stumpG);
+  solids.push({ x:sx, y:sy+6, r:18 });
+  treeNodes.push({ node:stumpG, baseY:sy+14 });
+
+  // Uhr (anklickbar) — auf dem Stamm, und nach dem Tod am Boden wieder aufsammelbar
+  let hasClock = false, droppedClock = null, droppedHalo = null;
+  const clockHudEl = document.getElementById("clockHud");
+  function buildClock(g){
+    const halo = el("circle", { cx:0, cy:0, r:16, fill:"#ffe08a", opacity:.5 }, g);
+    el("circle", { cx:0, cy:0, r:11, fill:"#f5f0e0", stroke:"#c9a24b", "stroke-width":3 }, g);
+    el("line", { x1:0, y1:0, x2:0, y2:-6, stroke:"#333", "stroke-width":2, "stroke-linecap":"round" }, g);
+    el("line", { x1:0, y1:0, x2:5, y2:2, stroke:"#333", "stroke-width":2, "stroke-linecap":"round" }, g);
+    el("circle", { cx:0, cy:0, r:1.6, fill:"#333" }, g);
+    return halo;
+  }
+  function pickUpClock(){
+    hasClock = true;
+    clockHudEl.style.display = "block";
+    const h = document.getElementById("hint");
+    h.textContent = "Uhr aufgehoben! Oben rechts läuft die Zeit 🕐";
+    h.style.opacity = "1"; setTimeout(()=>h.style.opacity="0", 3500);
+  }
+  const clockG = el("g", { transform:"translate(0 -18)", cursor:"pointer" }, stumpG);
+  const stumpHalo = buildClock(clockG);
+  clockG.addEventListener("mousedown", e => e.stopPropagation());  // kein Schwertschlag beim Aufheben
+  clockG.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if(hasClock) return;
+    clockG.remove();
+    pickUpClock();
+  });
+  // Uhr fällt beim Tod in der Nähe zu Boden
+  function dropClock(x,y){
+    const dx=clamp(x+rand(-45,45),30,WORLD.w-30), dy=clamp(y+rand(-45,45),30,WORLD.h-30);
+    const g=el("g",{ transform:`translate(${dx} ${dy})`, cursor:"pointer" }, world);
+    droppedHalo=buildClock(g); droppedClock=g;
+    g.addEventListener("mousedown", e=>e.stopPropagation());
+    g.addEventListener("click", e=>{ e.stopPropagation(); g.remove(); droppedClock=null; droppedHalo=null; pickUpClock(); });
+  }
+
+  // ---- Dorf (Steinmauern mit Stacheldraht, zwei Tore, drei Häuser) ----
+  const wallRects=[], gateRects=[], gateDoors=[];
+  let gatesClosed=false;
+  const villageLayer=el("g",{}, world);
+  world.insertBefore(villageLayer, treeLayer);          // hinter Gegner/Bäume/Spieler
+
+  function stonePattern(x,y,w,h){                  // Fugen für Mauerwerk-Optik
+    const rh=13, bw=26, col="#767980";
+    let row=0;
+    for(let yy=y; yy<y+h-1; yy+=rh, row++){
+      if(yy>y+1) el("line",{ x1:x,y1:yy,x2:x+w,y2:yy, stroke:col,"stroke-width":1,opacity:.7 }, villageLayer);
+      const off=(row%2)?bw/2:0;
+      for(let xx=x+off; xx<x+w; xx+=bw){
+        if(xx>x+1 && xx<x+w-1)
+          el("line",{ x1:xx,y1:yy,x2:xx,y2:Math.min(yy+rh,y+h), stroke:col,"stroke-width":1,opacity:.7 }, villageLayer);
+      }
+    }
+  }
+  function wallRect(x,y,w,h){
+    el("rect",{ x,y,width:w,height:h, fill:"#8d8f94" }, villageLayer);
+    stonePattern(x,y,w,h);
+    el("rect",{ x,y,width:w,height:h, fill:"none", stroke:"#63656a","stroke-width":2 }, villageLayer);
+    wallRects.push({ x,y,w,h });
+  }
+  function barbedWire(ax,ay,bx,by){
+    const len=Math.hypot(bx-ax,by-ay)||1, ux=(bx-ax)/len, uy=(by-ay)/len, px=-uy, py=ux;
+    const step=14, amp=4, n=Math.floor(len/step);
+    let d="M "+ax.toFixed(1)+" "+ay.toFixed(1);
+    for(let i=1;i<=n;i++){ const t=i*step, s=(i%2?amp:-amp);
+      d+=" L "+(ax+ux*t+px*s).toFixed(1)+" "+(ay+uy*t+py*s).toFixed(1); }
+    el("path",{ d, fill:"none", stroke:"#dfe3e8","stroke-width":1.4, opacity:.9 }, villageLayer);
+    for(let i=2;i<n;i+=3){ const t=i*step, bx0=ax+ux*t, by0=ay+uy*t;   // Barben
+      el("line",{ x1:(bx0-px*3).toFixed(1),y1:(by0-py*3).toFixed(1),
+                  x2:(bx0+px*3).toFixed(1),y2:(by0+py*3).toFixed(1),
+                  stroke:"#dfe3e8","stroke-width":1 }, villageLayer); }
+  }
+  function gateDoor(rx,ry,rw,rh){
+    const g=el("g",{}, villageLayer);
+    el("rect",{ x:rx,y:ry,width:rw,height:rh, fill:"#7a4e2b" }, g);
+    el("rect",{ x:rx,y:ry,width:rw,height:rh, fill:"none", stroke:"#5c3a20","stroke-width":2 }, g);
+    for(let yy=ry+9; yy<ry+rh-2; yy+=12)
+      el("line",{ x1:rx+2,y1:yy,x2:rx+rw-2,y2:yy, stroke:"#5c3a20","stroke-width":1 }, g);
+    el("rect",{ x:rx+rw/2-1,y:ry+2,width:2,height:rh-4, fill:"#4a2f18" }, g);
+    gateDoors.push(g);
+  }
+  function house(cx,cy,w,h){
+    const g=el("g",{ transform:`translate(${cx} ${cy})` }, villageLayer);
+    const top=-h/2, bot=h/2, left=-w/2, right=w/2, roofB=top+h*0.40;   // Dach-Unterkante
+    el("ellipse",{ cx:0,cy:bot+3,rx:w*0.52,ry:7, fill:"#000", opacity:.18 }, g);         // Schatten
+    // Wände (sichtbar) — heller Putz
+    el("rect",{ x:left,y:roofB,width:w,height:bot-roofB, fill:"#e2cfa8", stroke:"#b79b6e","stroke-width":2 }, g);
+    // Fenster
+    el("rect",{ x:left+8, y:roofB+9, width:14,height:14,rx:1.5, fill:"#a9d4e6", stroke:"#b79b6e","stroke-width":1.5 }, g);
+    el("rect",{ x:right-22,y:roofB+9, width:14,height:14,rx:1.5, fill:"#a9d4e6", stroke:"#b79b6e","stroke-width":1.5 }, g);
+    // Tür
+    el("rect",{ x:-9, y:bot-24, width:18,height:24, rx:2, fill:"#6e4530" }, g);
+    el("circle",{ cx:5, cy:bot-12, r:1.4, fill:"#e2cfa8" }, g);                            // Klinke
+    // Dach (überstehend)
+    el("polygon",{ points:`${left-6},${roofB} ${right+6},${roofB} ${right-3},${top} ${left+3},${top}`,
+                   fill:"#a5503f", stroke:"#7f3c2f","stroke-width":2 }, g);
+    el("line",{ x1:left+3,y1:top,x2:right-3,y2:top, stroke:"#c56a56","stroke-width":2 }, g);   // First
+    el("rect",{ x:right-20, y:top-8, width:9,height:12, rx:1.5, fill:"#5c3a28" }, g);          // Schornstein
+    wallRects.push({ x:cx-w/2, y:cy-h/2, w, h });
+  }
+
+  const VW=(V.x1-V.x0);
+  wallRect(V.x0-T, V.y0-T, VW+2*T, T);            // oben
+  wallRect(V.x0-T, V.y1,   VW+2*T, T);            // unten
+  wallRect(V.x0-T, V.y0, T, (VCY-GH)-V.y0);       // links oben
+  wallRect(V.x0-T, VCY+GH, T, V.y1-(VCY+GH));     // links unten
+  wallRect(V.x1,   V.y0, T, (VCY-GH)-V.y0);       // rechts oben
+  wallRect(V.x1,   VCY+GH, T, V.y1-(VCY+GH));     // rechts unten
+
+  gateRects.push({ x:V.x0-T, y:VCY-GH, w:T, h:2*GH });   // Tore (nur nachts massiv)
+  gateRects.push({ x:V.x1,   y:VCY-GH, w:T, h:2*GH });
+  gateDoor(V.x0-T, VCY-GH, T, 2*GH);
+  gateDoor(V.x1,   VCY-GH, T, 2*GH);
+
+  barbedWire(V.x0-T, V.y0-T/2, V.x1+T, V.y0-T/2);        // Stacheldraht auf den Mauern
+  barbedWire(V.x0-T, V.y1+T/2, V.x1+T, V.y1+T/2);
+  barbedWire(V.x0-T/2, V.y0, V.x0-T/2, VCY-GH);
+  barbedWire(V.x0-T/2, VCY+GH, V.x0-T/2, V.y1);
+  barbedWire(V.x1+T/2, V.y0, V.x1+T/2, VCY-GH);
+  barbedWire(V.x1+T/2, VCY+GH, V.x1+T/2, V.y1);
+
+  house(1050, 930, 110, 90);                             // drei Häuser nebeneinander
+  house(1200, 930, 110, 90);
+  house(1350, 930, 110, 90);
+
+  // Bäume im Dorf und rund um den Spawn entfernen
+  for(let i=treeNodes.length-1;i>=0;i--){
+    const t=treeNodes[i];
+    if(t.x!==undefined && (inVillageArea(t.x,t.y) || Math.hypot(t.x-SPAWN.x,t.y-SPAWN.y)<130)){
+      t.node.remove();
+      const si=solids.indexOf(t.solid); if(si>=0) solids.splice(si,1);
+      treeNodes.splice(i,1);
+    }
+  }
+
+  // Bäume nach Tiefe sortieren (kleineres y = weiter hinten)
+  treeNodes.sort((a,b)=>a.baseY-b.baseY);
+  treeNodes.forEach(t=>treeLayer.appendChild(t.node));
+
+  // ---- Spieler ----
+  const player = { x:SPAWN.x, y:SPAWN.y, r:12, speed:200, dir:1, walk:0, moving:false, hp:100, maxHp:100 };
+  const hpEl=document.getElementById("hp"), hFill=document.getElementById("hfill");
+  function updateHealth(){
+    player.hp = clamp(player.hp, 0, player.maxHp);
+    hpEl.textContent = Math.round(player.hp);
+    hFill.style.width = (player.hp/player.maxHp*100) + "%";
+  }
+  updateHealth();
+  const pg = el("g", {}, treeLayer);   // liegt in der Baum-Ebene → Tiefensortierung
+  el("ellipse", { cx:0, cy:18, rx:14, ry:5, fill:"#000", opacity:.25 }, pg);
+  const pBody = el("g", {}, pg);
+  // Viereck-Körper
+  el("rect", { x:-15, y:-15, width:30, height:30, rx:6, fill:"#3a6fe0" }, pBody);
+  // Gesicht "I I"
+  el("text", { x:0, y:0, "text-anchor":"middle", "dominant-baseline":"central",
+               "font-family":"monospace", "font-size":16, "font-weight":"bold",
+               fill:"#fff" }, pBody).textContent = "I I";
+
+  // ---- Schwert (weiß wie Eisen), nur beim Angriff sichtbar ----
+  function drawSword(g){
+    el("circle",  { cx:2, cy:0, r:3, fill:"#9a9ea6" }, g);                      // Knauf
+    el("rect",    { x:3, y:-2.5, width:8, height:5, rx:2, fill:"#6e4a2b" }, g);  // Griff
+    el("rect",    { x:10, y:-7, width:3, height:14, rx:1.5, fill:"#b8bcc4" }, g); // Parierstange
+    el("polygon", { points:"13,-3 32,-2 40,0 32,2 13,3", fill:"#eef1f5",
+                    stroke:"#c3c9d2", "stroke-width":1 }, g);                     // Klinge
+    el("line",    { x1:14, y1:0, x2:38, y2:0, stroke:"#cfd5dd", "stroke-width":1 }, g); // Mittelgrat
+  }
+  const swordBack  = el("g", { style:"display:none" }, pg); // hinter dem Körper → Schlag
+  const swordFront = el("g", { style:"display:none" }, pg); // vor dem Körper → Stich
+  drawSword(swordBack); drawSword(swordFront);
+  pg.insertBefore(swordBack, pBody);        // Schlag-Schwert unter den Körper legen
+
+  // Spieler je nach y vor/hinter die Bäume einsortieren
+  function depthSort(){
+    let ref = null;
+    for(const t of treeNodes){ if(t.baseY > player.y){ ref = t.node; break; } }
+    if(ref) treeLayer.insertBefore(pg, ref); else treeLayer.appendChild(pg);
+  }
+
+  // ---- Zantlinge (Nacht-Gegner) ----
+  const enemyLayer = el("g", {}, world);
+  world.insertBefore(enemyLayer, treeLayer);   // hinter die Bäume legen
+  const enemies = [];
+  let spawnTimer = 2;
+  function spawnEnemy(type){
+    let x, y, tries=0;
+    do{
+      const a=Math.random()*Math.PI*2, dist=rand(360,520);   // knapp außerhalb des Sichtfelds
+      x=clamp(player.x+Math.cos(a)*dist, 30, WORLD.w-30);
+      y=clamp(player.y+Math.sin(a)*dist, 30, WORLD.h-30);
+    } while(inVillageArea(x,y) && ++tries<10);
+    if(inVillageArea(x,y)) return;                            // kein Spawn im Dorf
+    const g=el("g", { transform:`translate(${x} ${y})` }, enemyLayer);
+    const e={ x, y, type, g, biteCd:0, phase:rand(0,6.28), burning:false };
+    if(type==="zombie"){
+      e.hp=e.maxHp=60; e.dmg=15; e.speed=70; e.r=12;
+      el("ellipse",{ cx:0,cy:13,rx:14,ry:5, fill:"#000", opacity:.2 }, g);
+      el("rect",{ x:-11,y:-8,width:22,height:22,rx:6, fill:"#6f8f3f" }, g);        // Torso
+      el("rect",{ x:-16,y:-3,width:7,height:6,rx:3, fill:"#5c7a33" }, g);           // Arm links
+      el("rect",{ x:9,  y:-3,width:7,height:6,rx:3, fill:"#5c7a33" }, g);           // Arm rechts
+      el("circle",{ cx:0,cy:-10,r:8, fill:"#84a24f" }, g);                          // Kopf
+      el("circle",{ cx:-3,cy:-11,r:1.6, fill:"#20301a" }, g);
+      el("circle",{ cx:3, cy:-11,r:1.6, fill:"#20301a" }, g);
+      el("line",{ x1:-3,y1:-6,x2:3,y2:-6, stroke:"#20301a","stroke-width":1 }, g);  // Mund
+      e.burn=el("ellipse",{ cx:0,cy:-2,rx:15,ry:18, fill:"#ff7a2a", opacity:0 }, g); // Brand-Glut
+    } else {  // zantling
+      e.hp=e.maxHp=25; e.dmg=10; e.speed=95; e.r=10;
+      e.legL=el("line",{ x1:-4,y1:7,x2:-5,y2:38, stroke:"#3f2560","stroke-width":2,"stroke-linecap":"round" }, g);
+      e.legR=el("line",{ x1:4, y1:7,x2:5, y2:38, stroke:"#3f2560","stroke-width":2,"stroke-linecap":"round" }, g);
+      el("circle",{ cx:0,cy:0,r:9, fill:"#b06fe0" }, g);
+      el("circle",{ cx:0,cy:0,r:9, fill:"none", stroke:"#7d43b8","stroke-width":1.5 }, g);
+      el("circle",{ cx:-3.4,cy:-2,r:1.7, fill:"#221033" }, g);
+      el("circle",{ cx:3.4, cy:-2,r:1.7, fill:"#221033" }, g);
+      el("path",{ d:"M -5 6 Q -10 2 -6.5 9 Q -5.5 8 -4 7 Z", fill:"#f2ede0", stroke:"#cfc7ac","stroke-width":.5 }, g);
+      el("path",{ d:"M 5 6 Q 10 2 6.5 9 Q 5.5 8 4 7 Z",       fill:"#f2ede0", stroke:"#cfc7ac","stroke-width":.5 }, g);
+    }
+    enemies.push(e);
+  }
+
+  // ---- Tod & Wiederbelebung ----
+  let dead=false;
+  const deathScreen=document.getElementById("deathScreen");
+  function clearEnemies(){ enemies.forEach(e=>e.g.remove()); enemies.length=0; }
+  function damagePlayer(n){
+    if(dead) return;
+    player.hp-=n; updateHealth();
+    if(player.hp<=0) die();
+  }
+  function die(){
+    dead=true; attack=null;
+    if(hasClock){ hasClock=false; clockHudEl.style.display="none"; dropClock(player.x, player.y); }
+    clearEnemies();
+    deathScreen.style.display="flex";
+  }
+  function respawn(){
+    dead=false; attack=null;
+    player.hp=player.maxHp; updateHealth();
+    player.x=SPAWN.x; player.y=SPAWN.y;      // zurück zum Spawn
+    clearEnemies(); spawnTimer=2;
+    deathScreen.style.display="none";
+  }
+  document.getElementById("reviveBtn").addEventListener("click", respawn);
+
+  // ---- Input ----
+  const keys = {};
+  const MAP = { ArrowUp:"up",ArrowDown:"down",ArrowLeft:"left",ArrowRight:"right",
+                w:"up",s:"down",a:"left",d:"right",W:"up",S:"down",A:"left",D:"right" };
+  addEventListener("keydown", e=>{ const k=MAP[e.key]; if(k){keys[k]=true; e.preventDefault();} });
+  addEventListener("keyup",   e=>{ const k=MAP[e.key]; if(k){keys[k]=false; e.preventDefault();} });
+
+  // ---- Maus-Zielen & Schwert-Angriffe ----
+  let aimAngle=0, attack=null;
+  const lastMouse={ x:innerWidth/2, y:innerHeight/2 };
+  const stage=document.getElementById("stage");
+  stage.addEventListener("mousemove", e=>{ lastMouse.x=e.clientX; lastMouse.y=e.clientY; });
+  stage.addEventListener("contextmenu", e=>e.preventDefault());
+  let clickTimer=null;
+  stage.addEventListener("mousedown", e=>{                 // sofort beim Drücken
+    if(e.button!==0) return;                                // nur linke Maustaste
+    if(clickTimer){ clearTimeout(clickTimer); clickTimer=null; startAttack("thrust"); } // Doppelklick
+    else clickTimer=setTimeout(()=>{ clickTimer=null; startAttack("slash"); }, 200);    // Einzelklick
+  });
+  function startAttack(type){
+    if(attack) return;                                  // nicht während eines Schlags neu starten
+    attack={ type, t:0, dur: type==="slash"?0.28:0.34, dmg: type==="slash"?25:40, hit:new Set() };
+  }
+  function screenToWorld(cx,cy){
+    const ctm=world.getScreenCTM();
+    if(!ctm) return { x:player.x, y:player.y };
+    const pt=svg.createSVGPoint(); pt.x=cx; pt.y=cy;
+    const w=pt.matrixTransform(ctm.inverse());
+    return { x:w.x, y:w.y };
+  }
+
+  // ---- Kollision ----
+  function aabbPush(nx,ny,rad,w){          // Kreis ↔ Rechteck
+    const px=clamp(nx,w.x,w.x+w.w), py=clamp(ny,w.y,w.y+w.h);
+    let dx=nx-px, dy=ny-py, d=Math.hypot(dx,dy);
+    if(d>0.0001){ if(d<rad){ const p=rad-d; nx+=dx/d*p; ny+=dy/d*p; } }
+    else {                                 // Mittelpunkt im Rechteck → an nächste Kante schieben
+      const l=nx-w.x, r=w.x+w.w-nx, t=ny-w.y, b=w.y+w.h-ny, m=Math.min(l,r,t,b);
+      if(m===l) nx=w.x-rad; else if(m===r) nx=w.x+w.w+rad;
+      else if(m===t) ny=w.y-rad; else ny=w.y+w.h+rad;
+    }
+    return { nx, ny };
+  }
+  function resolve(nx,ny,rad=player.r){
+    for(const s of solids){
+      const dx=nx-s.x, dy=ny-s.y, d=Math.hypot(dx,dy), min=s.r+rad;
+      if(d<min && d>0.001){ const p=min-d; nx+=dx/d*p; ny+=dy/d*p; }
+    }
+    for(const w of wallRects){ const r=aabbPush(nx,ny,rad,w); nx=r.nx; ny=r.ny; }
+    if(gatesClosed) for(const w of gateRects){ const r=aabbPush(nx,ny,rad,w); nx=r.nx; ny=r.ny; }
+    return { nx:clamp(nx,20,WORLD.w-20), ny:clamp(ny,20,WORLD.h-20) };
+  }
+
+  // ---- Game Loop (fester Timestep) ----
+  let last=performance.now(), acc=0; const STEP=1/60; let hint=6;
+  let gameTime=0;                          // Sekunden seit Start
+  const CYCLE=240, DAY=120, MAXDARK=0.62, FADE=5;  // 2 min Tag + 2 min Nacht, 5 s Übergang
+  const nightRect  = document.getElementById("night");
+  const clockPhase = document.getElementById("clockPhase");
+  const clockTime  = document.getElementById("clockTime");
+  function update(dt){
+    if(dead) return;                     // eingefroren im Todesbildschirm
+    gameTime += dt;
+    // Schwert zielt zur Maus (jeden Frame neu, da Kamera mitläuft)
+    const wm=screenToWorld(lastMouse.x, lastMouse.y);
+    aimAngle=Math.atan2(wm.y-player.y, wm.x-player.x);
+
+    // Nacht-Gegner spawnen / bei Tag verschwinden
+    const cyc = gameTime % CYCLE;
+    const night = cyc >= DAY;
+    gatesClosed = night;                 // Tore schließen nachts
+    if(night){
+      spawnTimer -= dt;
+      if(spawnTimer<=0 && enemies.length<10){
+        spawnEnemy(Math.random()<0.45 ? "zombie" : "zantling");
+        spawnTimer=rand(1.4,2.8);
+      }
+    } else if(enemies.length){
+      enemies.forEach(e=>e.g.remove()); enemies.length=0;
+    }
+
+    // Gegner: zum Spieler laufen (mit Kollision an Stämmen) & beißen
+    const burnPhase = cyc >= CYCLE - FADE;    // letzte 5 s der Nacht = Morgengrauen
+    for(const e of enemies){
+      const dx=player.x-e.x, dy=player.y-e.y, d=Math.hypot(dx,dy)||1;
+      if(d>22){
+        const r=resolve(e.x+dx/d*e.speed*dt, e.y+dy/d*e.speed*dt, e.r);  // gleiche Regeln wie Spieler
+        e.x=r.nx; e.y=r.ny;
+      }
+      e.biteCd-=dt; e.phase+=dt*9;
+      if(d<=24 && e.biteCd<=0){ damagePlayer(e.dmg); e.biteCd=1.0; }
+      // Zombies verbrennen im Morgengrauen (12 Schaden/s → ~60 über 5 s)
+      e.burning = (e.type==="zombie" && burnPhase);
+      if(e.burning) e.hp -= 12*dt;
+    }
+
+    // Schwert-Treffer: jeder Gegner einmal pro Schlag
+    if(attack){
+      for(const e of enemies){
+        if(attack.hit.has(e)) continue;
+        const dx=e.x-player.x, dy=e.y-player.y, d=Math.hypot(dx,dy);
+        const range = attack.type==="slash" ? 58 : 74;
+        if(d<=range){
+          let a=Math.atan2(dy,dx)-aimAngle;
+          a=Math.atan2(Math.sin(a), Math.cos(a));            // auf -π..π normieren
+          const cone = attack.type==="slash" ? 1.4 : 0.6;
+          if(Math.abs(a)<=cone){ e.hp-=attack.dmg; attack.hit.add(e); }
+        }
+      }
+      attack.t+=dt; if(attack.t>=attack.dur) attack=null;
+    }
+    // tote Zantlinge entfernen
+    for(let i=enemies.length-1;i>=0;i--){ if(enemies[i].hp<=0){ enemies[i].g.remove(); enemies.splice(i,1); } }
+    let vx=0,vy=0;
+    if(keys.up)vy-=1; if(keys.down)vy+=1;
+    if(keys.left){vx-=1; player.dir=-1;} if(keys.right){vx+=1; player.dir=1;}
+    const len=Math.hypot(vx,vy); player.moving=len>0;
+    if(len>0){
+      vx/=len; vy/=len;
+      const r=resolve(player.x+vx*player.speed*dt, player.y+vy*player.speed*dt);
+      player.x=r.nx; player.y=r.ny; player.walk+=dt*12;
+    }
+    if(hint>0){ hint-=dt; if(hint<=0) document.getElementById("hint").style.opacity="0"; }
+  }
+  function render(){
+    const bob = player.moving ? Math.sin(player.walk)*1.6 : 0;
+    pBody.setAttribute("transform", `translate(0 ${bob})`);
+
+    // Schwert nur beim Angriff sichtbar; Schlag hinter, Stich vor dem Körper
+    if(attack){
+      const slashing = attack.type==="slash";
+      const s   = slashing ? swordBack  : swordFront;
+      const off = slashing ? swordFront : swordBack;
+      s.style.display=""; off.style.display="none";
+      const p=attack.t/attack.dur;                 // 0..1
+      let ang=aimAngle, reach=0;
+      if(slashing) ang += (-1.0 + 2.0*p);          // Bogen-Schwung
+      else         reach = Math.sin(p*Math.PI)*24; // weiter Stich vor & zurück
+      s.setAttribute("transform",
+        `rotate(${(ang*180/Math.PI).toFixed(1)}) translate(${reach.toFixed(1)} 0) scale(1.45)`);
+    } else {
+      swordBack.style.display="none"; swordFront.style.display="none";
+    }
+
+    pg.setAttribute("transform", `translate(${player.x} ${player.y})`);
+    depthSort();
+
+    // Gegner zeichnen (wackelnde Beine bei Zantlingen, Brand-Flackern bei Zombies)
+    for(const e of enemies){
+      const w=Math.sin(e.phase)*2.5;
+      if(e.legL){ e.legL.setAttribute("x2", -5 + w*0.4); e.legR.setAttribute("x2", 5 - w*0.4); }
+      if(e.burn) e.burn.setAttribute("opacity",
+        e.burning ? (0.3 + 0.35*Math.abs(Math.sin(gameTime*22+e.phase))).toFixed(2) : 0);
+      e.g.setAttribute("transform", `translate(${e.x.toFixed(1)} ${(e.y-Math.abs(w)*0.3).toFixed(1)})`);
+    }
+    const cx=clamp(player.x-VIEW.w/2, 0, WORLD.w-VIEW.w);
+    const cy=clamp(player.y-VIEW.h/2, 0, WORLD.h-VIEW.h);
+    world.setAttribute("transform", `translate(${-cx} ${-cy})`);
+
+    // Tag-Nacht-Zyklus: tagsüber hell, nachts dunkel,
+    // Übergang nur in den letzten 5 s vor Nacht bzw. vor Tag.
+    const cyc = gameTime % CYCLE;
+    let darkness;
+    if(cyc < DAY - FADE)      darkness = 0;                          // Tag: hell
+    else if(cyc < DAY)        darkness = MAXDARK * (cyc-(DAY-FADE))/FADE;    // wird dunkel
+    else if(cyc < CYCLE-FADE) darkness = MAXDARK;                    // Nacht: dunkel
+    else                      darkness = MAXDARK * (1-(cyc-(CYCLE-FADE))/FADE); // wird hell
+    nightRect.setAttribute("opacity", darkness.toFixed(3));
+    for(const g of gateDoors) g.style.display = gatesClosed ? "" : "none";  // Tore
+
+    // Uhr blinkt, solange sie nicht aufgehoben ist
+    if(!hasClock){
+      const o=(0.35 + 0.3*Math.abs(Math.sin(gameTime*3))).toFixed(2);
+      stumpHalo.setAttribute("opacity", o);
+      if(droppedHalo) droppedHalo.setAttribute("opacity", o);
+    } else {
+      let phase, remain;
+      if(cyc < DAY){ phase="☀️ Tag"; remain = DAY - cyc; }
+      else         { phase="🌙 Nacht"; remain = CYCLE - cyc; }
+      const m=Math.floor(remain/60), s=Math.floor(remain%60);
+      clockPhase.textContent = phase;
+      clockTime.textContent  = m + ":" + String(s).padStart(2,"0");
+    }
+  }
+  function frame(now){
+    let dt=(now-last)/1000; last=now; if(dt>0.1)dt=0.1;
+    acc+=dt; while(acc>=STEP){ update(STEP); acc-=STEP; } render();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Hintergrund entfernen</title>
+<style>
+  body { font-family:'Segoe UI', sans-serif; background:#1a1e2a; color:#e8ecf2; padding:24px; }
+  h1 { margin:0 0 6px; font-size:22px; }
+  p  { margin:2px 0; opacity:.75; font-size:14px; }
+  .row { display:flex; gap:24px; margin-top:24px; flex-wrap:wrap; }
+  .card { background:#252a3a; border-radius:12px; padding:16px; min-width:260px; }
+  .card h3 { margin:0 0 10px; font-size:15px; }
+  .preview { display:flex; gap:12px; align-items:center; margin:10px 0; }
+  .preview img { max-width:130px; max-height:160px; border:1px solid #555;
+    background-image:linear-gradient(45deg,#333 25%,transparent 25%),
+                     linear-gradient(-45deg,#333 25%,transparent 25%),
+                     linear-gradient(45deg,transparent 75%,#333 75%),
+                     linear-gradient(-45deg,transparent 75%,#333 75%);
+    background-size:12px 12px; background-position:0 0,0 6px,6px -6px,-6px 0; }
+  .preview .arrow { opacity:.5; font-size:24px; }
+  a.dl { display:inline-block; margin-top:6px; padding:10px 18px; border-radius:8px;
+    background:linear-gradient(90deg,#3f9a4f,#4fb060); color:#fff; font-weight:700;
+    text-decoration:none; }
+  a.dl:hover { filter:brightness(1.1); }
+  .err { color:#ff8a6a; margin-top:8px; font-size:13px; }
+  #log { margin-top:20px; font-family:monospace; font-size:12px; opacity:.7; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+  <h1>🎨 Hintergrund-Entferner</h1>
+  <p>Verarbeitet die PNGs im gleichen Ordner. Karo-Hintergrund wird per Flood-Fill von den Ecken transparent gemacht — der Charakter selbst bleibt intakt, auch wenn er helle Bereiche hat.</p>
+  <p><strong>Wichtig:</strong> Diese Seite mit <em>Live Server</em> öffnen (nicht direkt per Datei-Doppelklick), sonst blockt der Browser den Pixel-Zugriff.</p>
+  <div class="row" id="cards"></div>
+  <div id="log"></div>
+
+<script>
+const FILES = [
+  { src: "Kettensäge.png",    out: "Kettensäge_nobg.png" },
+  { src: "kettensege_2.png",  out: "kettensege_2_nobg.png" },
+];
+
+const log = msg => { const el = document.getElementById('log'); el.textContent += msg + '\n'; };
+
+async function processImage(cfg){
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = `<h3>${cfg.src}</h3>`;
+  document.getElementById('cards').appendChild(card);
+
+  const img = new Image();
+  img.src = cfg.src;
+  try{
+    await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('Bild nicht gefunden: ' + cfg.src)); });
+  } catch(e){
+    card.insertAdjacentHTML('beforeend', `<div class="err">❌ ${e.message}</div>`);
+    return;
+  }
+
+  const cv = document.createElement('canvas');
+  cv.width = img.naturalWidth;
+  cv.height = img.naturalHeight;
+  const ctx = cv.getContext('2d');
+  ctx.drawImage(img, 0, 0);
+
+  let data;
+  try {
+    data = ctx.getImageData(0, 0, cv.width, cv.height);
+  } catch(e){
+    card.insertAdjacentHTML('beforeend', `<div class="err">❌ Browser blockt Pixel-Zugriff. Bitte via Live Server öffnen (nicht file://).</div>`);
+    return;
+  }
+
+  const W = cv.width, H = cv.height;
+  const px = data.data;
+  // Ein Pixel ist "Hintergrund": heller, neutraler Ton (weiß/grau/leicht bläulich, wie Karo-Muster)
+  const isBg = (i) => {
+    const r = px[i], g = px[i+1], b = px[i+2];
+    if(px[i+3] === 0) return false;
+    const mx = Math.max(r,g,b), mn = Math.min(r,g,b);
+    return mn >= 200 && (mx - mn) <= 25;
+  };
+
+  // Flood-Fill von allen Rand-Pixeln aus (stoppt am dunklen Charakter-Umriss)
+  const visited = new Uint8Array(W * H);
+  const stack = [];
+  for(let x = 0; x < W; x++){ stack.push(x, 0); stack.push(x, H-1); }
+  for(let y = 0; y < H; y++){ stack.push(0, y); stack.push(W-1, y); }
+
+  let cleared = 0;
+  while(stack.length){
+    const y = stack.pop(), x = stack.pop();
+    if(x < 0 || y < 0 || x >= W || y >= H) continue;
+    const p = y * W + x;
+    if(visited[p]) continue;
+    visited[p] = 1;
+    const i = p * 4;
+    if(!isBg(i)) continue;
+    px[i+3] = 0;
+    cleared++;
+    stack.push(x+1, y); stack.push(x-1, y);
+    stack.push(x,   y+1); stack.push(x,   y-1);
+  }
+
+  ctx.putImageData(data, 0, 0);
+  log(`${cfg.src}: ${cleared}/${W*H} Pixel transparent gemacht (${(cleared/(W*H)*100).toFixed(1)}%)`);
+
+  const outUrl = cv.toDataURL('image/png');
+
+  const preview = document.createElement('div');
+  preview.className = 'preview';
+  preview.innerHTML = `<img src="${cfg.src}"> <span class="arrow">→</span> <img src="${outUrl}">`;
+  card.appendChild(preview);
+
+  const dl = document.createElement('a');
+  dl.className = 'dl';
+  dl.textContent = `⬇️ ${cfg.out} herunterladen`;
+  dl.href = outUrl;
+  dl.download = cfg.out;
+  card.appendChild(dl);
+}
+
+(async () => {
+  for(const f of FILES) await processImage(f);
+  log('\nFertig. Downloads in den Projekt-Ordner verschieben.');
+})();
+</script>
+</body>
+</html>
