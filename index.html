@@ -186,6 +186,34 @@
 </style>
 </head>
 <body>
+  <!-- Start-Menü: Vollbild-Overlay, sichtbar bis der Spieler "Neues Spiel starten" klickt.
+       Solange sichtbar, läuft die Spielschleife noch nicht (siehe requestAnimationFrame am Ende). -->
+  <div id="startMenu" style="position:fixed; inset:0; z-index:200; display:flex;
+       flex-direction:column; align-items:center; justify-content:center;
+       background:linear-gradient(180deg, #0a1a12 0%, #12331b 100%);
+       font-family:'Segoe UI',sans-serif; color:#e6e0c8;">
+    <div style="font-size:56px; font-weight:800; letter-spacing:3px; margin-bottom:8px;
+         text-shadow:0 4px 20px rgba(0,0,0,.7);">Waldspaziergang</div>
+    <div style="font-size:16px; color:#a8b8a0; margin-bottom:44px; letter-spacing:1px;">
+      Ein Wald-Adventure mit Rätseln, Monstern und Nächten voller Gefahr
+    </div>
+    <div style="display:flex; gap:20px;">
+      <button id="startNewGameBtn" style="padding:16px 40px; font-size:22px; font-weight:700;
+              font-family:inherit; background:#3a6a3a; color:#f4efd8; border:2px solid #6b8f6b;
+              border-radius:10px; cursor:pointer; letter-spacing:2px;
+              box-shadow:0 6px 20px rgba(0,0,0,.5);
+              transition:background .2s ease, transform .1s ease;">
+        Neues Spiel starten
+      </button>
+      <button id="showcaseBtn" style="padding:16px 40px; font-size:22px; font-weight:700;
+              font-family:inherit; background:#5a4a2a; color:#f4efd8; border:2px solid #8f7a4b;
+              border-radius:10px; cursor:pointer; letter-spacing:2px;
+              box-shadow:0 6px 20px rgba(0,0,0,.5);
+              transition:background .2s ease, transform .1s ease;">
+        Strukturen-Welt
+      </button>
+    </div>
+  </div>
   <div id="stage">
     <svg id="svg" preserveAspectRatio="xMidYMid slice" viewBox="0 0 800 500">
       <g id="world"></g>
@@ -704,10 +732,17 @@
 <script>
 (() => {
   "use strict";
+  // URL-Weiche: "?showcase=1" spawnt statt der zufälligen Welt ein Grid mit allen Strukturen
+  // nebeneinander. "?autostart=1" überspringt das Startmenü und startet den Loop sofort.
+  const URL_PARAMS = new URLSearchParams(window.location.search);
+  const SHOWCASE   = URL_PARAMS.has("showcase");
+  const AUTOSTART  = URL_PARAMS.has("autostart");
   const SVG = "http://www.w3.org/2000/svg";
   const world = document.getElementById("world");
 
-  const WORLD = { w: 6400, h: 4800 };   // Größe des Waldes (4× so groß wie vorher: je Seite verdoppelt)
+  // SHOWCASE braucht mehr Breite: 6 Truhen à 600 px Abstand + Dorf/Friedhof-Spalte links
+  // vom Spawn — 6400 wäre zu eng, die letzten Strukturen würden aus der Karte ragen.
+  const WORLD = SHOWCASE ? { w: 9600, h: 4800 } : { w: 6400, h: 4800 };
   const BORDER = 80;                    // Dicke der Bergmauer (Spieler-Grenze)
   const VIEW  = { w: 800,  h: 500 };    // sichtbarer Ausschnitt
   const rand  = (a,b) => a + Math.random()*(b-a);
@@ -724,12 +759,112 @@
   const T=22, GH=52;                             // Mauerdicke, halbe Torhöhe
   const VW=720, VH=520;                          // Innenmaße des Dorfes
   const SPAWN={ x:WORLD.w/2, y:WORLD.h/2 };      // Spieler startet in der Kartenmitte
-  // Dorf zufällig platzieren, aber mit Abstand zum Spieler (muss gesucht werden)
-  let vx0, vy0, vtries=0;
-  do{
-    vx0=Math.round(rand(BORDER+30, WORLD.w-BORDER-VW-30));
-    vy0=Math.round(rand(BORDER+30, WORLD.h-BORDER-VH-30));
-  } while(Math.hypot(vx0+VW/2-SPAWN.x, vy0+VH/2-SPAWN.y) < 700 && ++vtries<80);
+
+  // ---- Wasser-GEOMETRIE zuerst berechnen (Fluss + zwei Seen) ----
+  // Wird VOR Dorf/Friedhof/Struktur-Platzierung berechnet, damit alle Positionsschleifen
+  // per inWater() prüfen können und nichts ins Wasser generiert wird.
+  // Rendering + Kollisions-Solids passieren später (brauchen solids[]/shadowLayer, die noch nicht existieren).
+  const waterLakes = [];
+  let waterRiver = null;
+  const _waterGeom = {};
+  {
+    const lakeRx = VW / 2, lakeRy = VH / 2;
+    const riverH = 220;
+    const lake1X = WORLD.w * 0.25;
+    const lake1Y = WORLD.h - 500;
+    const stepLen = 240;
+    const nSteps = 12 + Math.floor(Math.random() * 8);
+    const startX = lake1X + lakeRx - 15;
+    const startY = lake1Y;
+    const walkPoints = [[startX, startY]];
+    let cx = startX, cy = startY;
+    for(let i = 0; i < nSteps; i++){
+      const r = Math.random();
+      let dx, dy;
+      if     (r < 0.40){ dx = stepLen;       dy = 0; }               // 40% geradeaus
+      else if(r < 0.70){ dx = stepLen * 0.5; dy = -stepLen * 0.87; } // 30% diag. oben-rechts
+      else             { dx = stepLen * 0.5; dy =  stepLen * 0.87; } // 30% diag. unten-rechts
+      cx += dx; cy += dy;
+      cy = Math.max(BORDER + lakeRy + 40, Math.min(WORLD.h - BORDER - lakeRy - 40, cy));
+      cx = Math.min(WORLD.w - BORDER - lakeRx - 40, cx);
+      walkPoints.push([cx, cy]);
+    }
+    waterLakes.push({ cx:lake1X, cy:lake1Y, rx:lakeRx, ry:lakeRy });
+    waterLakes.push({ cx, cy, rx:lakeRx, ry:lakeRy });
+    const densePoints = [];
+    for(let i = 0; i < walkPoints.length - 1; i++){
+      const p1 = walkPoints[i], p2 = walkPoints[i+1];
+      const ddx = p2[0] - p1[0], ddy = p2[1] - p1[1];
+      const dist = Math.hypot(ddx, ddy);
+      const nSub = Math.max(1, Math.round(dist / 30));
+      for(let s = 0; s < nSub; s++){
+        const t = s / nSub;
+        densePoints.push([p1[0] + t*ddx, p1[1] + t*ddy]);
+      }
+    }
+    densePoints.push(walkPoints[walkPoints.length - 1]);
+    waterRiver = { points: densePoints, h: riverH };
+    let pathD;
+    if(walkPoints.length < 3){
+      pathD = "M " + walkPoints.map(p => p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" L ");
+    } else {
+      const parts = ["M", walkPoints[0][0].toFixed(1), walkPoints[0][1].toFixed(1)];
+      const midX = (walkPoints[0][0] + walkPoints[1][0]) / 2;
+      const midY = (walkPoints[0][1] + walkPoints[1][1]) / 2;
+      parts.push("L", midX.toFixed(1), midY.toFixed(1));
+      for(let i = 1; i < walkPoints.length - 1; i++){
+        const nmx = (walkPoints[i][0] + walkPoints[i+1][0]) / 2;
+        const nmy = (walkPoints[i][1] + walkPoints[i+1][1]) / 2;
+        parts.push("Q", walkPoints[i][0].toFixed(1), walkPoints[i][1].toFixed(1),
+                        nmx.toFixed(1), nmy.toFixed(1));
+      }
+      const last = walkPoints[walkPoints.length - 1];
+      parts.push("L", last[0].toFixed(1), last[1].toFixed(1));
+      pathD = parts.join(" ");
+    }
+    _waterGeom.pathD = pathD;
+    _waterGeom.densePoints = densePoints;
+    _waterGeom.walkPoints = walkPoints;
+    _waterGeom.riverH = riverH;
+  }
+  // Helfer: Punkt-in-Wasser (mit optionalem Puffer). Für Spawn-Ausschluss.
+  function inWater(x, y, buf = 0){
+    for(const L of waterLakes){
+      const dx = (x - L.cx) / (L.rx + buf), dy = (y - L.cy) / (L.ry + buf);
+      if(dx*dx + dy*dy < 1) return true;
+    }
+    if(waterRiver && waterRiver.points){
+      const maxD = waterRiver.h/2 + buf;
+      for(const p of waterRiver.points){
+        const dx = x - p[0], dy = y - p[1];
+        if(dx*dx + dy*dy < maxD*maxD) return true;
+      }
+    }
+    return false;
+  }
+  // Rechteck-in-Wasser: prüft alle 4 Ecken + Mitte.
+  function rectInWater(rx, ry, rw, rh, buf = 0){
+    return inWater(rx,      ry,      buf) ||
+           inWater(rx + rw, ry,      buf) ||
+           inWater(rx,      ry + rh, buf) ||
+           inWater(rx + rw, ry + rh, buf) ||
+           inWater(rx + rw/2, ry + rh/2, buf);
+  }
+
+  // Dorf zufällig platzieren, aber mit Abstand zum Spieler (muss gesucht werden).
+  // SHOWCASE: feste Position — Dorf oben LINKS vom Spawn (Spalte mit Friedhof).
+  let vx0, vy0;
+  if(SHOWCASE){
+    vx0 = Math.round(SPAWN.x - 800 - VW/2);   // Dorfmitte 800 px links vom Spawn
+    vy0 = Math.round(SPAWN.y - 400 - VH/2);   // Dorfmitte 400 px über dem Spawn
+  } else {
+    let vtries=0;
+    do{
+      vx0=Math.round(rand(BORDER+30, WORLD.w-BORDER-VW-30));
+      vy0=Math.round(rand(BORDER+30, WORLD.h-BORDER-VH-30));
+    } while((Math.hypot(vx0+VW/2-SPAWN.x, vy0+VH/2-SPAWN.y) < 700 ||
+             rectInWater(vx0-30, vy0-30, VW+60, VH+60, 40)) && ++vtries<200);
+  }
   const V={ x0:vx0, y0:vy0, x1:vx0+VW, y1:vy0+VH };
   const VCY=(V.y0+V.y1)/2;
   function inVillageArea(x,y,pad=14){
@@ -740,15 +875,21 @@
   const GY_R = 320;                          // ungefährer Radius
   let gy_x, gy_y, gyPoints;
   {
-    let tries = 0;
-    do {
-      gy_x = Math.round(rand(BORDER + GY_R + 40, WORLD.w - BORDER - GY_R - 40));
-      gy_y = Math.round(rand(BORDER + GY_R + 40, WORLD.h - BORDER - GY_R - 40));
-    } while (
-      (Math.hypot(gy_x - SPAWN.x, gy_y - SPAWN.y) < 900 ||
-       Math.hypot(gy_x - V.x0 - VW/2, gy_y - V.y0 - VH/2) < 950)
-      && ++tries < 100
-    );
+    if(SHOWCASE){
+      gy_x = Math.round(SPAWN.x - 800);        // gleiche Spalte wie Dorf, links vom Spawn
+      gy_y = Math.round(SPAWN.y + 500);        // Friedhof unter dem Dorf
+    } else {
+      let tries = 0;
+      do {
+        gy_x = Math.round(rand(BORDER + GY_R + 40, WORLD.w - BORDER - GY_R - 40));
+        gy_y = Math.round(rand(BORDER + GY_R + 40, WORLD.h - BORDER - GY_R - 40));
+      } while (
+        (Math.hypot(gy_x - SPAWN.x, gy_y - SPAWN.y) < 900 ||
+         Math.hypot(gy_x - V.x0 - VW/2, gy_y - V.y0 - VH/2) < 950 ||
+         inWater(gy_x, gy_y, GY_R + 20))
+        && ++tries < 200
+      );
+    }
     // 12 Punkte mit variierendem Winkel und Radius → unregelmäßiger Rand
     const N = 12;
     gyPoints = [];
@@ -834,6 +975,9 @@
 
   // ---- Bäume (mit Kollision am Stammfuß) ----
   const solids = [];
+  // Deferred Enemy-Spawns: Strukturen wie das Zantling-Lager legen ihre Gegner hier ab,
+  // weil `enemies[]` erst weiter unten deklariert wird. Wird nach enemies-Init abgearbeitet.
+  const structureEnemySpawns = [];
   const treeNodes = [];                 // für Tiefensortierung
   const chests = [];                    // Loot-Truhen (Garten + Kapelle) — muss vor makeChest verfügbar sein
   const wallRects = [], gateRects = [], gateDoors = [];   // Dorf- und Friedhofs-Kollision
@@ -842,6 +986,51 @@
   const treeLayer = el("g", {}, world);
   const shadowLayer = el("g", {}, world);            // Baumschatten separat (unter villageLayer)
   world.insertBefore(shadowLayer, treeLayer);
+
+  // ---- Zwei Seen im Süden + verbindender Fluss — Rendering + Kollision ----
+  // Geometrie wurde bereits oben berechnet (waterLakes/waterRiver/_waterGeom), damit alle
+  // Struktur-Platzierungs-Schleifen per inWater() Wasser meiden konnten.
+  {
+    const waterLayer = el("g", {}, world);
+    world.insertBefore(waterLayer, shadowLayer);            // ganz unten (unter Bäumen/Dorf)
+    const pathD = _waterGeom.pathD;
+    const riverH = _waterGeom.riverH;
+    const densePoints = _waterGeom.densePoints;
+    // Fluss + Seen in EINER Ebene: erst alle Ränder, dann alle Hauptkörper, dann alle Innen-Farben.
+    // Hellblauer Rand (aussen, "weiß" wirkend) — Dicke 4
+    el("path", { d:pathD, stroke:"#8ac0e8", "stroke-width":riverH + 4,
+                 "stroke-linecap":"round", "stroke-linejoin":"round", fill:"none", opacity:0.55 }, waterLayer);
+    for(const L of waterLakes){
+      el("ellipse", { cx:L.cx, cy:L.cy, rx:L.rx + 5, ry:L.ry + 4, fill:"#8ac0e8", opacity:0.55 }, waterLayer);
+    }
+    // Mittelblauer Ring — 4× dünner (Fluss: 10→2.5 pro Seite, Seen: 80/60 → 20/15 Ringdicke)
+    el("path", { d:pathD, stroke:"#3a78b8", "stroke-width":riverH,
+                 "stroke-linecap":"round", "stroke-linejoin":"round", fill:"none" }, waterLayer);
+    for(const L of waterLakes){
+      el("ellipse", { cx:L.cx, cy:L.cy, rx:L.rx, ry:L.ry, fill:"#3a78b8" }, waterLayer);
+    }
+    // Innere Tiefen-Farbe — Fluss unverändert (-20), Seen mit dünnem mittelblauen Ring (-20/-15)
+    el("path", { d:pathD, stroke:"#2a5a9f", "stroke-width":riverH - 20,
+                 "stroke-linecap":"round", "stroke-linejoin":"round", fill:"none" }, waterLayer);
+    for(const L of waterLakes){
+      el("ellipse", { cx:L.cx, cy:L.cy, rx:L.rx - 20, ry:L.ry - 15, fill:"#2a5a9f" }, waterLayer);
+    }
+    // Kollision: Seen als 7 überlappende Kreise (Ellipsen-Approximation).
+    for(const L of waterLakes){
+      solids.push({ x:L.cx - 220, y:L.cy,       r:180 });
+      solids.push({ x:L.cx,        y:L.cy,       r:200 });
+      solids.push({ x:L.cx + 220, y:L.cy,       r:180 });
+      solids.push({ x:L.cx - 110, y:L.cy - 130, r:140 });
+      solids.push({ x:L.cx + 110, y:L.cy - 130, r:140 });
+      solids.push({ x:L.cx - 110, y:L.cy + 130, r:140 });
+      solids.push({ x:L.cx + 110, y:L.cy + 130, r:140 });
+    }
+    // Kollision Fluss: dichte Kreise entlang der Kurve.
+    const riverSolidR = riverH/2 + 4;
+    for(const p of densePoints){
+      solids.push({ x:p[0], y:p[1], r:riverSolidR });
+    }
+  }
 
   // ---- Friedhof-Struktur (weißes Gras, Zaun, Gräber, Kapelle) — vor Baum-Spawn, damit solids greifen ----
   (function drawGraveyard(){
@@ -990,14 +1179,19 @@
     const c = forceColor || (Math.random() < 2/3 ? ORANGE : GREEN);   // 2/3 orange, 1/3 grün (default)
     const shadow = el("ellipse", { cx:x, cy:y+8, rx:34*s, ry:14*s, fill:"#1e5a2a", opacity:.35 }, shadowLayer);
     const g = el("g", { transform:`translate(${x} ${y})` }, treeLayer);
-    el("rect", { x:-7*s, y:-14*s, width:14*s, height:34*s, rx:5*s, fill:"#7a5233" }, g);
-    el("circle", { cx:-18*s, cy:-34*s, r:24*s, fill:c.dark }, g);
-    el("circle", { cx:18*s,  cy:-34*s, r:24*s, fill:c.dark }, g);
-    el("circle", { cx:0,     cy:-52*s, r:30*s, fill:c.mid }, g);
-    el("circle", { cx:-6*s,  cy:-40*s, r:22*s, fill:c.light, opacity:.9 }, g);
+    // Sub-Group für Krone+Stamm mit pointer-events:none, damit Klicks auf dahinter liegende Items durchgehen.
+    // Die Gruppe ist außerdem "fadeable" — wird transparent wenn der Spieler dahinter steht.
+    const canopy = el("g", { "pointer-events":"none", style:"transition:opacity .15s;" }, g);
+    el("rect", { x:-7*s, y:-14*s, width:14*s, height:34*s, rx:5*s, fill:"#7a5233" }, canopy);
+    el("circle", { cx:-18*s, cy:-34*s, r:24*s, fill:c.dark }, canopy);
+    el("circle", { cx:18*s,  cy:-34*s, r:24*s, fill:c.dark }, canopy);
+    el("circle", { cx:0,     cy:-52*s, r:30*s, fill:c.mid }, canopy);
+    el("circle", { cx:-6*s,  cy:-40*s, r:22*s, fill:c.light, opacity:.9 }, canopy);
     const solid={ x, y:y+6, r:15*s };
     solids.push(solid);
-    treeNodes.push({ node:g, shadow, baseY:y+20*s, x, y, solid });   // Stammfuß = Tiefen-Referenz
+    treeNodes.push({ node:g, shadow, baseY:y+20*s, x, y, solid, baseScale:1,
+                     fadeable:true, fadeNode:canopy, fadeR:40*s, fadeH:90*s,
+                     choppable:"normal", hitsLeft:5 });
   }
 
   // Toter Baum (kahl, nur Äste) — spawnt auf dem Friedhof
@@ -1028,7 +1222,124 @@
     branch("M -2 -80 L 4 -86", 0.9);
     const solid = { x, y:y+6, r:9*s };
     solids.push(solid);
-    treeNodes.push({ node:g, shadow, baseY:y+15*s, x, y, solid });
+    treeNodes.push({ node:g, shadow, baseY:y+15*s, x, y, solid, baseScale:s,
+                     choppable:"graveyard", hitsLeft:5 });
+  }
+
+  // Baum fällen: Sprite + Schatten entfernen, Kollisionskreis raus, TreeNode aus der Liste.
+  // Drops werden vom Aufrufer angewendet (Holz + Setzling).
+  function fellTree(t){
+    if(t.node && t.node.remove) t.node.remove();
+    if(t.shadow && t.shadow.remove) t.shadow.remove();
+    if(t.solid){
+      const si = solids.indexOf(t.solid);
+      if(si >= 0) solids.splice(si, 1);
+    }
+    const ti = treeNodes.indexOf(t);
+    if(ti >= 0) treeNodes.splice(ti, 1);
+    t.choppable = null;   // Wiederholte Treffer im selben Schlag ignorieren
+  }
+
+  // Baum-Animations-Helper: wendet Chop-Shake + Wachstums-Scale in einem Transform an.
+  //   t.baseScale   — 1 (tree) oder s (deadTree) — die native Darstellungsgröße
+  //   t.growing     — läuft aktive Wachstums-Animation? (Setzling → voller Baum)
+  //   t.currentScale— aktueller Wachstums-Faktor (0.15 bis 1)
+  //   t.shakeUntil  — gameTime, bis zu dem die Shake-Animation läuft
+  function applyTreeTransform(t){
+    const growScale = t.currentScale != null ? t.currentScale : 1;
+    const s = (t.baseScale || 1) * growScale;
+    const shake = (t.shakeUntil && gameTime < t.shakeUntil)
+      ? Math.sin((gameTime - (t.shakeStartTime || 0)) * 32) * 6
+      : 0;
+    const parts = [`translate(${t.x} ${t.y})`];
+    if(s !== 1) parts.push(`scale(${s.toFixed(3)})`);
+    if(shake !== 0) parts.push(`rotate(${shake.toFixed(2)})`);
+    t.node.setAttribute("transform", parts.join(" "));
+    // Schatten + Kollisions-Radius nur beim Wachsen mitskalieren.
+    if(t.growing && t.shadow && t.baseRx != null){
+      t.shadow.setAttribute("rx", (t.baseRx * growScale).toFixed(1));
+      t.shadow.setAttribute("ry", (t.baseRy * growScale).toFixed(1));
+    }
+    if(t.growing && t.solid && t.baseSolidR != null){
+      t.solid.r = t.baseSolidR * growScale;
+    }
+  }
+  // Pro Frame aufgerufen: Wachstum voranschreiten, Shake auslaufen lassen.
+  function tickTreeAnims(){
+    for(const t of treeNodes){
+      let needsUpdate = false;
+      if(t.growing){
+        const p = Math.min(1, (gameTime - t.growthStart) / CYCLE);
+        t.currentScale = 0.15 + 0.85 * p;
+        if(p >= 1){
+          t.growing = false;
+          if(t.shadow) t.shadow.style.display = "";   // Schatten kehrt zurück, sobald ausgewachsen
+        }
+        needsUpdate = true;
+      }
+      if(t.shakeUntil){
+        if(gameTime < t.shakeUntil) needsUpdate = true;
+        else { t.shakeUntil = 0; needsUpdate = true; }   // ein Frame lang Reset
+      }
+      if(needsUpdate) applyTreeTransform(t);
+    }
+  }
+
+  // Setzling pflanzen: prüft den ausgerüsteten Setzling, sucht einen freien Punkt
+  // vor dem Spieler (in Blickrichtung), setzt dort einen neuen Baum, dekrementiert.
+  // Wird von der E-Taste ausgelöst, wenn die Axt in Slot 1 aktiv ist.
+  function plantSapling(){
+    const type = player.equippedSapling;
+    if(!type) return;
+    const count = type === "normal" ? player.normalSaplings : player.graveSaplings;
+    if(count <= 0){ player.equippedSapling = null; return; }
+    // Spawn-Punkt: ~30 Weltunits vor dem Spieler in Laufrichtung (dir = ±1)
+    const px = player.x + (player.dir || 1) * 30;
+    const py = player.y + 6;
+    // Kollisions-Check gegen alle Solid-Kreise (Bäume/Steine) — mindestens 22 Einheiten Abstand.
+    for(const s of solids){
+      const dx = s.x - px, dy = s.y - py;
+      if(Math.hypot(dx, dy) < s.r + 18){
+        const h = document.getElementById("hint");
+        if(h){ h.textContent = "⛔ Hier ist zu wenig Platz zum Pflanzen"; h.style.opacity = "1"; setTimeout(()=>h.style.opacity="0", 1800); }
+        return;
+      }
+    }
+    // Auch Wände blockieren
+    for(const w of wallRects){
+      if(px > w.x && px < w.x+w.w && py > w.y && py < w.y+w.h){
+        const h = document.getElementById("hint");
+        if(h){ h.textContent = "⛔ Hier ist zu wenig Platz zum Pflanzen"; h.style.opacity = "1"; setTimeout(()=>h.style.opacity="0", 1800); }
+        return;
+      }
+    }
+    // Setzling verbrauchen und Baum platzieren (voll ausgewachsene Geometrie bei s=1,
+    // aber sofort per Wachstums-Animation auf 15 % Größe geschrumpft).
+    if(type === "normal"){
+      player.normalSaplings--;
+      tree(px, py, 1.0);
+    } else {
+      player.graveSaplings--;
+      deadTree(px, py, 1.0);
+    }
+    const t = treeNodes[treeNodes.length - 1];
+    t.growing = true;
+    t.growthStart = gameTime;
+    t.currentScale = 0.15;
+    // Basisgrößen für Kollisions-Kreis (aus tree()/deadTree() bei s=1). Schatten wird
+    // während der Setzling-Phase komplett ausgeblendet und erst bei voller Größe wieder gezeigt.
+    if(type === "normal"){
+      t.baseRx = 34; t.baseRy = 14; t.baseSolidR = 15;
+    } else {
+      t.baseRx = 22; t.baseRy = 8;  t.baseSolidR = 9;
+    }
+    if(t.shadow) t.shadow.style.display = "none";
+    applyTreeTransform(t);
+    if((type === "normal" ? player.normalSaplings : player.graveSaplings) <= 0){
+      player.equippedSapling = null;
+    }
+    const h = document.getElementById("hint");
+    if(h){ h.textContent = "🌱 Setzling gepflanzt — wächst 1 Tag lang"; h.style.opacity = "1"; setTimeout(()=>h.style.opacity="0", 2200); }
   }
 
   // Klickbarer Loot-Drop (80 % Silber-Erz +5 E, 10 % Gold-Erz +10 E, 10 % 5 Pfeile)
@@ -1078,18 +1389,20 @@
       el("path",{ d:`M ${c*7*s} ${oreY+si*4*s} Q ${c*17*s} ${oreY+si*9*s} ${c*24*s} ${oreY+si*12*s}`,
                   fill:"none", stroke:"#7a5233","stroke-width":2.6*s,"stroke-linecap":"round" }, g);
     }
-    // Loot im Wurzelkreis
+    // Loot im Wurzelkreis (bleibt außerhalb der Krone-Gruppe → immer klickbar)
     makeOreDrop(g, 0, oreY, s);
-    // Baum mit roten Blättern
+    // Baum mit roten Blättern — Krone+Stamm in Sub-Group mit pointer-events:none + fadeable
     const shadow=el("ellipse",{ cx:x, cy:y+8, rx:34*s, ry:14*s, fill:"#1e5a2a", opacity:.3 }, shadowLayer);
-    el("rect",{ x:-7*s,y:-14*s,width:14*s,height:34*s,rx:5*s, fill:"#6e4326" }, g);
-    el("circle",{ cx:-18*s,cy:-34*s,r:24*s, fill:"#a83232" }, g);
-    el("circle",{ cx:18*s, cy:-34*s,r:24*s, fill:"#a83232" }, g);
-    el("circle",{ cx:0,    cy:-52*s,r:30*s, fill:"#c0392b" }, g);
-    el("circle",{ cx:-6*s, cy:-40*s,r:22*s, fill:"#d9534f", opacity:.9 }, g);
+    const canopy = el("g", { "pointer-events":"none", style:"transition:opacity .15s;" }, g);
+    el("rect",{ x:-7*s,y:-14*s,width:14*s,height:34*s,rx:5*s, fill:"#6e4326" }, canopy);
+    el("circle",{ cx:-18*s,cy:-34*s,r:24*s, fill:"#a83232" }, canopy);
+    el("circle",{ cx:18*s, cy:-34*s,r:24*s, fill:"#a83232" }, canopy);
+    el("circle",{ cx:0,    cy:-52*s,r:30*s, fill:"#c0392b" }, canopy);
+    el("circle",{ cx:-6*s, cy:-40*s,r:22*s, fill:"#d9534f", opacity:.9 }, canopy);
     const solid={ x, y:y+6, r:15*s };
     solids.push(solid);
-    treeNodes.push({ node:g, shadow, baseY:y+20*s, x, y, solid });
+    treeNodes.push({ node:g, shadow, baseY:y+20*s, x, y, solid,
+                     fadeable:true, fadeNode:canopy, fadeR:40*s, fadeH:90*s });
   }
 
   // Beerenbusch: dunkelgrün mit roten Beeren, gibt beim Essen (E) +35 HP
@@ -1174,25 +1487,268 @@
   // Unter der Statue ein brauner Item-Slot mit einem Erz-Drop. Kann alternativ zu redTree/statue
   // spawnen (also eine der Item-Strukturen im Wald).
   function blackHoleStatue(x, y, s){
-    const W = 110 * s, H = 83 * s;
+    const W = 150 * s, H = 113 * s;
     const iw = 589, ih = 445;
     const img = el("image", {
       href: "Fertige Bilder/Schwarzes_Loch_statue_nobg.png",
       x: x - W/2, y: y - H/2, width: W, height: H,
-      preserveAspectRatio: "xMidYMid meet"
+      preserveAspectRatio: "xMidYMid meet",
+      "pointer-events": "none"
     }, treeLayer);
     const px = pxImg => x - W/2 + pxImg * W / iw;
     const py = pyImg => y - H/2 + pyImg * H / ih;
-    // Hitbox: der graue Steinsockel unter dem Schwarzloch (blockiert den Spieler).
-    // Die weit ausladende Akkretionsscheibe oben bleibt Deko ohne Hitbox.
-    solids.push({ x: px(290), y: py(295), r: 12 * s });
-    // Depth-Sort: baseY am Fuß des Sockels — Spieler UNTERHALB rendert VOR der Statue,
-    // Spieler OBERHALB (hinter der Statue) wird davon verdeckt.
+    // Hitbox: der graue Steinsockel unter dem Schwarzloch (blockiert den Spieler auch seitlich).
+    // 3 überlappende Kreise entlang der Sockel-Breite, damit der Spieler nicht dahinter durchgehen kann.
+    solids.push({ x: px(230), y: py(295), r: 14 * s });
+    solids.push({ x: px(290), y: py(295), r: 14 * s });
+    solids.push({ x: px(350), y: py(295), r: 14 * s });
+    // Depth-Sort: baseY am Fuß des Sockels — Spieler UNTERHALB rendert VOR der Statue.
     treeNodes.push({ node: img, baseY: py(330) });
-    // Item-Drop mittig auf den braunen Oval unter der Statue.
-    const itemG = el("g", { transform: `translate(${px(285)} ${py(388)})` }, treeLayer);
+    // Item-Drop mittig auf den braunen Oval unter der Statue (+5 X Feinausrichtung).
+    const itemG = el("g", { transform: `translate(${px(285) + 5} ${py(388)})` }, treeLayer);
     makeOreDrop(itemG, 0, 0, s);
-    treeNodes.push({ node: itemG, baseY: py(398) });
+    treeNodes.push({ node: itemG, baseY: py(398), groundItem: true });
+  }
+
+  // Neuronenstern-Statue: cyan leuchtende Kugel (Pulsar mit 2 Jets) auf einem Steinsockel.
+  // Unter der Statue ein brauner Item-Slot mit einem Erz-Drop. Kann alternativ zu redTree/statue/
+  // blackHoleStatue spawnen (also eine der Item-Strukturen im Wald).
+  function neutronStarStatue(x, y, s){
+    const W = 164 * s, H = 147 * s;
+    const iw = 672, ih = 602;
+    const img = el("image", {
+      href: "Fertige Bilder/Neuronenstern_Statue_nobg.png",
+      x: x - W/2, y: y - H/2, width: W, height: H,
+      preserveAspectRatio: "xMidYMid meet",
+      "pointer-events": "none"
+    }, treeLayer);
+    const px = pxImg => x - W/2 + pxImg * W / iw;
+    const py = pyImg => y - H/2 + pyImg * H / ih;
+    // Hitbox: der graue Steinsockel — 3 überlappende Kreise entlang der Sockel-Breite,
+    // damit der Spieler nicht seitlich vorbei nach hinten laufen kann. Die Jets bleiben Deko.
+    solids.push({ x: px(245), y: py(400), r: 16 * s });
+    solids.push({ x: px(322), y: py(400), r: 16 * s });
+    solids.push({ x: px(400), y: py(400), r: 16 * s });
+    // Depth-Sort: baseY am Fuß des Sockels — Spieler UNTERHALB rendert VOR der Statue.
+    treeNodes.push({ node: img, baseY: py(425) });
+    // Item-Drop mittig auf den braunen Oval unter der Statue (+7 X, +5 Y Feinausrichtung).
+    const itemG = el("g", { transform: `translate(${px(322) + 7} ${py(500) + 5})` }, treeLayer);
+    makeOreDrop(itemG, 0, 0, s);
+    treeNodes.push({ node: itemG, baseY: py(510) + 5, groundItem: true });
+  }
+
+  // Gravastern-Statue: schwarze Kugel mit hellblau leuchtendem Ring (Gravastar-Hülle) auf Steinsockel.
+  // Unter der Statue ein brauner Item-Slot mit einem Erz-Drop. Kann alternativ zu den anderen
+  // Item-Strukturen spawnen.
+  function gravasternStatue(x, y, s){
+    const W = 82.5 * s, H = 123.75 * s;
+    const iw = 373, ih = 560;
+    const img = el("image", {
+      href: "Fertige Bilder/Gravastern_Statue_nobg.png",
+      x: x - W/2, y: y - H/2, width: W, height: H,
+      preserveAspectRatio: "xMidYMid meet",
+      "pointer-events": "none"
+    }, treeLayer);
+    const px = pxImg => x - W/2 + pxImg * W / iw;
+    const py = pyImg => y - H/2 + pyImg * H / ih;
+    // Hitbox: der graue Steinsockel — 3 überlappende Kreise entlang der Sockel-Breite.
+    solids.push({ x: px(110), y: py(420), r: 12 * s });
+    solids.push({ x: px(180), y: py(420), r: 12 * s });
+    solids.push({ x: px(255), y: py(420), r: 12 * s });
+    // Depth-Sort: baseY am Fuß des Sockels — Spieler UNTERHALB rendert VOR der Statue.
+    treeNodes.push({ node: img, baseY: py(450) });
+    // Item-Drop mittig auf den braunen Oval unter der Statue (+6 X, -3 Y Feinausrichtung).
+    const itemG = el("g", { transform: `translate(${px(180) + 6} ${py(510) - 3})` }, treeLayer);
+    makeOreDrop(itemG, 0, 0, s);
+    treeNodes.push({ node: itemG, baseY: py(530), groundItem: true });
+  }
+
+  // Stern-Statue: orange-rote Stern-/Sonnen-Kugel mit gelbem Glüh-Kern auf Steinsockel.
+  // Unter der Statue ein brauner Item-Slot mit einem Erz-Drop. Kann alternativ zu den anderen
+  // Item-Strukturen (redTree, statue, blackHoleStatue, neutronStarStatue, berryBush) spawnen.
+  function starStatue(x, y, s){
+    const W = 82.5 * s, H = 123.75 * s;
+    const iw = 358, ih = 536;
+    const img = el("image", {
+      href: "Fertige Bilder/Stern_Statue_nobg.png",
+      x: x - W/2, y: y - H/2, width: W, height: H,
+      preserveAspectRatio: "xMidYMid meet",
+      "pointer-events": "none"
+    }, treeLayer);
+    const px = pxImg => x - W/2 + pxImg * W / iw;
+    const py = pyImg => y - H/2 + pyImg * H / ih;
+    // Hitbox: der graue Steinsockel — 3 überlappende Kreise entlang der Sockel-Breite.
+    solids.push({ x: px(110), y: py(405), r: 12 * s });
+    solids.push({ x: px(180), y: py(405), r: 12 * s });
+    solids.push({ x: px(255), y: py(405), r: 12 * s });
+    // Depth-Sort: baseY am Fuß des Sockels — Spieler UNTERHALB rendert VOR der Statue.
+    treeNodes.push({ node: img, baseY: py(430) });
+    // Item-Drop mittig auf den braunen Oval unter der Statue (+4 X, -3 Y Feinausrichtung).
+    const itemG = el("g", { transform: `translate(${px(180) + 4} ${py(490) - 3})` }, treeLayer);
+    makeOreDrop(itemG, 0, 0, s);
+    treeNodes.push({ node: itemG, baseY: py(510), groundItem: true });
+  }
+
+  // Wasserpflanzen-Struktur: 8 hohe Wasserpflanzen im Halbkreis (Öffnung nach Süden), Item auf dem
+  // braunen Oval in der Mitte. Analog zu Garten/statue — der Spieler muss von unten in den Halbkreis.
+  function waterPlantStructure(x, y, s){
+    const W = (520/9) * s, H = (504/9) * s;
+    const iw = 556, ih = 538;
+    const img = el("image", {
+      href: "Fertige Bilder/Wasserpflanze_Struktur_nobg.png",
+      x: x - W/2, y: y - H/2, width: W, height: H,
+      preserveAspectRatio: "xMidYMid meet",
+      "pointer-events": "none"
+    }, treeLayer);
+    const px = pxImg => x - W/2 + pxImg * W / iw;
+    const py = pyImg => y - H/2 + pyImg * H / ih;
+    // Halbkreis-Hitboxen entlang der Pflanzen-Stängel (nördliche Seite) — der Spieler
+    // kann nur von SÜDEN in den Halbkreis rein und ans Item kommen.
+    solids.push({ x: px(85),  y: py(370), r: (52/9) * s });   // Stiel ganz links
+    solids.push({ x: px(180), y: py(325), r: (52/9) * s });   // Stiel links-mitte
+    solids.push({ x: px(280), y: py(310), r: (52/9) * s });   // Stiel oben Mitte
+    solids.push({ x: px(380), y: py(325), r: (52/9) * s });   // Stiel rechts-mitte
+    solids.push({ x: px(475), y: py(370), r: (52/9) * s });   // Stiel ganz rechts
+    // Depth-Sort: baseY am Fuß der Pflanzen — Spieler unter dem Halbkreis rendert davor.
+    treeNodes.push({ node: img, baseY: py(380) });
+    // Item-Drop mittig auf den braunen Oval.
+    const itemG = el("g", { transform: `translate(${px(280)} ${py(440)})` }, treeLayer);
+    makeOreDrop(itemG, 0, 0, s);
+    treeNodes.push({ node: itemG, baseY: py(450), groundItem: true });
+  }
+
+  // Pilzkreis (Feenring): 6 bunte Pilze im Kreis um ein Item. Die Pilzstiele sind kleine
+  // Solids mit Lücken > Spielerradius — der Spieler kann von jeder Seite hineintreten.
+  function mushroomRing(x, y, s){
+    const g = el("g", { transform:`translate(${x} ${y})` }, treeLayer);
+    el("ellipse", { cx:x, cy:y+6*s, rx:44*s, ry:16*s, fill:"#3a7a30", opacity:.28 }, shadowLayer);
+    const R = 34*s;
+    const capCols = ["#c0392b", "#d68910", "#8e44ad", "#e67e22", "#2980b9", "#16a085"];
+    for(let i=0; i<6; i++){
+      const ang = i / 6 * Math.PI * 2 - Math.PI/2;
+      const mx = Math.cos(ang) * R, my = Math.sin(ang) * R * 0.55;   // vertikal abgeflacht
+      const mg = el("g", { transform:`translate(${mx} ${my})` }, g);
+      el("ellipse", { cx:0, cy:5*s, rx:5.5*s, ry:2.2*s, fill:"#000", opacity:.32 }, mg);
+      el("rect", { x:-2.2*s, y:-3*s, width:4.4*s, height:8*s, rx:1.6*s, fill:"#f5e6c8" }, mg);
+      el("ellipse", { cx:0, cy:-4*s, rx:7.5*s, ry:5*s, fill:capCols[i] }, mg);
+      el("circle", { cx:-3*s,   cy:-5*s,   r:1.3*s, fill:"#fff" }, mg);
+      el("circle", { cx:2.8*s,  cy:-3*s,   r:1.1*s, fill:"#fff" }, mg);
+      el("circle", { cx:0.5*s,  cy:-6.2*s, r:1*s,   fill:"#fff" }, mg);
+      solids.push({ x: x + mx, y: y + my + 2*s, r: 3.2*s });
+    }
+    // Item mittig — separater Depth-Sort-Knoten
+    const itemG = el("g", { transform:`translate(${x} ${y})` }, treeLayer);
+    makeOreDrop(itemG, 0, 0, s);
+    treeNodes.push({ node: g, baseY: y + 12*s });
+    treeNodes.push({ node: itemG, baseY: y + 3*s, groundItem: true });
+  }
+
+  // Sonnenblumen-Trio: drei Sonnenblumen im Halbkreis (Öffnung nach Süden), Item am Fuß.
+  // Zugang analog zu waterPlantStructure — der Spieler muss von SÜDEN in den Halbkreis.
+  function sunflowerTrio(x, y, s){
+    const g = el("g", { transform:`translate(${x} ${y})` }, treeLayer);
+    el("ellipse", { cx:x, cy:y+22*s, rx:36*s, ry:12*s, fill:"#1e5a2a", opacity:.3 }, shadowLayer);
+    const pos = [
+      { fx:-22*s, fy:-2*s,  sc:0.95 },
+      { fx: 0,    fy:-10*s, sc:1.1  },
+      { fx: 22*s, fy:-2*s,  sc:0.95 },
+    ];
+    for(const p of pos){
+      const sc = p.sc;
+      const fg = el("g", { transform:`translate(${p.fx} ${p.fy})` }, g);
+      // Stiel
+      el("line", { x1:0, y1:20*s, x2:0, y2:-4*s, stroke:"#2d6a30", "stroke-width":2.8*s*sc, "stroke-linecap":"round" }, fg);
+      // Blätter links + rechts am Stiel
+      el("path", { d:`M 0 ${8*s} Q ${-9*s*sc} ${4*s} ${-13*s*sc} ${9*s} Q ${-6*s*sc} ${7*s} 0 ${11*s} Z`,
+                   fill:"#3f8c3f", stroke:"#2d6a30", "stroke-width":.7 }, fg);
+      el("path", { d:`M 0 ${13*s} Q ${9*s*sc} ${9*s} ${13*s*sc} ${15*s} Q ${6*s*sc} ${13*s} 0 ${16*s} Z`,
+                   fill:"#3f8c3f", stroke:"#2d6a30", "stroke-width":.7 }, fg);
+      // Blütenblätter im Kreis um die Mitte
+      for(let i=0; i<10; i++){
+        const ang = i / 10 * Math.PI * 2;
+        const cx = Math.cos(ang) * 8*s*sc, cy = Math.sin(ang) * 8*s*sc - 4*s;
+        el("ellipse", { cx:cx, cy:cy, rx:4.5*s*sc, ry:2.4*s*sc, fill:"#f1c40f", stroke:"#b7950b",
+                        "stroke-width":.5, transform:`rotate(${ang*180/Math.PI} ${cx} ${cy})` }, fg);
+      }
+      // Blütenmitte (dunkelbraun) + ein paar Samenpunkte
+      el("circle", { cx:0, cy:-4*s, r:5*s*sc, fill:"#5d4037" }, fg);
+      el("circle", { cx:-1.5*s*sc, cy:-5*s, r:.6*s*sc, fill:"#3e2723" }, fg);
+      el("circle", { cx: 1.4*s*sc, cy:-3*s, r:.6*s*sc, fill:"#3e2723" }, fg);
+      el("circle", { cx:0,          cy:-2.5*s, r:.6*s*sc, fill:"#3e2723" }, fg);
+      // Solid: Stiel-Basis — nur nördliche Seite, Zugang bleibt frei
+      solids.push({ x: x + p.fx, y: y + p.fy + 12*s, r: 4.5*s*sc });
+    }
+    // Item unten in der Halbkreis-Öffnung
+    const itemG = el("g", { transform:`translate(${x} ${y + 22*s})` }, treeLayer);
+    makeOreDrop(itemG, 0, 0, s);
+    treeNodes.push({ node: g, baseY: y + 20*s });
+    treeNodes.push({ node: itemG, baseY: y + 24*s, groundItem: true });
+  }
+
+  // Rankentor: zwei krumme Äste bilden einen Torbogen mit Efeu-Blättern, Item hängt in der Mitte.
+  // Die Pfostenfüße sind kleine Solids — Spieler geht durch den ~40 px breiten Torbogen.
+  function vineArch(x, y, s){
+    const g = el("g", { transform:`translate(${x} ${y})` }, treeLayer);
+    el("ellipse", { cx:x, cy:y+16*s, rx:38*s, ry:11*s, fill:"#1e5a2a", opacity:.3 }, shadowLayer);
+    // Zwei gebogene Äste, treffen sich am Scheitel oben
+    el("path", { d:`M ${-26*s} ${14*s} C ${-30*s} ${-6*s}, ${-16*s} ${-24*s}, 0 ${-28*s}`,
+                 stroke:"#6e4a2b", "stroke-width":5*s, "stroke-linecap":"round", fill:"none" }, g);
+    el("path", { d:`M ${26*s} ${14*s} C ${30*s} ${-6*s}, ${16*s} ${-24*s}, 0 ${-28*s}`,
+                 stroke:"#6e4a2b", "stroke-width":5*s, "stroke-linecap":"round", fill:"none" }, g);
+    // Efeu-Blätter entlang der Bögen (leichte zufällige Rotation für Variation)
+    const leafPts = [
+      [-27*s, 8*s], [-28*s, -2*s], [-23*s, -12*s], [-16*s, -20*s], [-8*s, -26*s],
+      [ 27*s, 8*s], [ 28*s, -2*s], [ 23*s, -12*s], [ 16*s, -20*s], [ 8*s, -26*s],
+    ];
+    for(const [lx, ly] of leafPts){
+      const rot = (lx < 0 ? -30 : 30) + (Math.random() - 0.5) * 40;
+      el("ellipse", { cx:lx, cy:ly, rx:3.6*s, ry:2*s, fill:"#2a6b38",
+                      transform:`rotate(${rot} ${lx} ${ly})` }, g);
+      el("ellipse", { cx:lx-1*s, cy:ly-1*s, rx:1.4*s, ry:.9*s, fill:"#3f8c3f", opacity:.75 }, g);
+    }
+    // Efeu-Kranz am Scheitel
+    el("circle", { cx:0, cy:-27*s, r:4*s, fill:"none", stroke:"#2a6b38", "stroke-width":1.5*s }, g);
+    el("circle", { cx:-2*s, cy:-28*s, r:1.8*s, fill:"#3f8c3f" }, g);
+    el("circle", { cx: 2*s, cy:-26*s, r:1.5*s, fill:"#3f8c3f" }, g);
+    // Solids: die zwei Pfostenfüße
+    solids.push({ x: x - 26*s, y: y + 12*s, r: 5*s });
+    solids.push({ x: x + 26*s, y: y + 12*s, r: 5*s });
+    // Item schwebt in der Mitte des Torbogens
+    const itemG = el("g", { transform:`translate(${x} ${y - 8*s})` }, treeLayer);
+    makeOreDrop(itemG, 0, 0, s);
+    treeNodes.push({ node: g, baseY: y + 16*s });
+    treeNodes.push({ node: itemG, baseY: y + 2*s, groundItem: true });
+  }
+
+  // Großer Rankenbaum: breite Krone mit Ranken-Vorhang und kurzem Stamm. ZWEI Item-Slots
+  // in den beiden braunen Ovalen am Fuß (links + rechts vom Stamm) — als einzige Item-Struktur
+  // mit doppeltem Loot.
+  function grosserRankenbaum(x, y, s){
+    const W = 154 * s, H = 184.8 * s;
+    const iw = 440, ih = 529;
+    const img = el("image", {
+      href: "Fertige Bilder/Grosser_Rankenbaum_nobg.png",
+      x: x - W/2, y: y - H/2, width: W, height: H,
+      preserveAspectRatio: "xMidYMid meet",
+      "pointer-events": "none"
+    }, treeLayer);
+    const px = pxImg => x - W/2 + pxImg * W / iw;
+    const py = pyImg => y - H/2 + pyImg * H / ih;
+    // Hitboxen: nur Stamm (2 überlappende Kreise vertikal). Die Ovale bleiben ohne
+    // Hitbox — der Spieler kann drüberlaufen (die Depth-Regel und Distanz-Check regeln
+    // die Sichtbarkeit).
+    solids.push({ x: px(220), y: py(410), r: 12 * s });   // Stamm oben
+    solids.push({ x: px(220), y: py(455), r: 12 * s });   // Stamm unten
+    // Depth-Sort: baseY am Fuß des Baumes
+    treeNodes.push({ node: img, baseY: py(510) });
+    // Zwei Item-Drops — je einer in einem braunen Oval. baseY > Baum-baseY, damit die Items
+    // VOR dem Baum gezeichnet werden (und die Ranken sie nicht verdecken).
+    const leftItem = el("g", { transform: `translate(${px(110) + 11} ${py(480) - 7})` }, treeLayer);
+    makeOreDrop(leftItem, 0, 0, s);
+    treeNodes.push({ node: leftItem, baseY: py(530), groundItem: true });
+    const rightItem = el("g", { transform: `translate(${px(330) + 7} ${py(480) - 7})` }, treeLayer);
+    makeOreDrop(rightItem, 0, 0, s);
+    treeNodes.push({ node: rightItem, baseY: py(530), groundItem: true });
   }
 
   // Zustand für Truhen (chests wird oben bei solids deklariert)
@@ -1245,24 +1801,47 @@
   }
   // Erzeugt eine Loot-Truhe an der angegebenen Position (5× E zum Öffnen, dann anklickbar)
   function makeChest(x, y, opts){
+    opts = opts || {};
+    const golden = !!opts.golden;
+    const pressesNeeded = opts.pressesNeeded || 5;
+    // Goldene Truhe: helles Gelb-Gold statt braunes Holz, dunklere Umrisse mit Gold-Schimmer.
+    const bodyFill   = golden ? "#e0b03a" : "#7a4a25";
+    const bodyStroke = golden ? "#7a5a10" : "#3f2612";
+    const bodyLite   = golden ? "#f4d76a" : "#a06a3a";
+    const bandColor  = golden ? "#8b6a1a" : "#3a3d42";
+    const lockFill   = golden ? "#f4e3c0" : "#c9b791";
+    const lockStroke = golden ? "#8b6a1a" : "#7a5a3a";
     const chestG = el("g", { transform:`translate(${x} ${y})` }, treeLayer);
-    if(!(opts && opts.noShadow)){
+    if(!opts.noShadow){
       el("ellipse",{ cx:0, cy:14, rx:22, ry:6, fill:"#000", opacity:.32 }, chestG);
     }
-    el("rect",{ x:-18, y:-2, width:36, height:16, rx:2, fill:"#7a4a25", stroke:"#3f2612","stroke-width":1.5 }, chestG);
-    el("rect",{ x:-18, y:-2, width:36, height:3, fill:"#a06a3a", opacity:.6 }, chestG);
-    el("rect",{ x:-18, y:3, width:36, height:2, fill:"#3a3d42" }, chestG);
-    el("rect",{ x:-18, y:10, width:36, height:2, fill:"#3a3d42" }, chestG);
-    el("rect",{ x:-3.5, y:-1, width:7, height:6, rx:1, fill:"#c9b791", stroke:"#7a5a3a","stroke-width":.8 }, chestG);
-    el("circle",{ cx:0, cy:2.5, r:1, fill:"#3f2612" }, chestG);
+    el("rect",{ x:-18, y:-2, width:36, height:16, rx:2, fill:bodyFill, stroke:bodyStroke,"stroke-width":1.5 }, chestG);
+    el("rect",{ x:-18, y:-2, width:36, height:3, fill:bodyLite, opacity:.6 }, chestG);
+    el("rect",{ x:-18, y:3, width:36, height:2, fill:bandColor }, chestG);
+    el("rect",{ x:-18, y:10, width:36, height:2, fill:bandColor }, chestG);
+    el("rect",{ x:-3.5, y:-1, width:7, height:6, rx:1, fill:lockFill, stroke:lockStroke,"stroke-width":.8 }, chestG);
+    el("circle",{ cx:0, cy:2.5, r:1, fill:bodyStroke }, chestG);
     const lid = el("g", { transform:"rotate(0 -18 -2)" }, chestG);
     el("path",{ d:"M -18 -2 Q -18 -14 0 -14 Q 18 -14 18 -2 Z",
-                fill:"#7a4a25", stroke:"#3f2612","stroke-width":1.5 }, lid);
-    el("path",{ d:"M -18 -2 Q -18 -14 0 -14 L -8 -2 Z", fill:"#a06a3a", opacity:.55 }, lid);
-    el("rect",{ x:-18, y:-3, width:36, height:2, fill:"#3a3d42" }, lid);
-    // Zufälliger Truhen-Inhalt: 25 % Kettensäge, 20 % Armbrust, 20 % Simpler Helm, 35 % Keks
-    const roll = Math.random();
-    const reward = roll < 0.30 ? "chainsaw" : roll < 0.45 ? "armbrust" : roll < 0.65 ? "helm" : "cookie";
+                fill:bodyFill, stroke:bodyStroke,"stroke-width":1.5 }, lid);
+    el("path",{ d:"M -18 -2 Q -18 -14 0 -14 L -8 -2 Z", fill:bodyLite, opacity:.55 }, lid);
+    el("rect",{ x:-18, y:-3, width:36, height:2, fill:bandColor }, lid);
+    // Truhen-Inhalt:
+    //  Goldene Truhe → immer eine Axt (25 DMG, Slot 1).
+    //  Normale Truhe → 25 % Kettensäge | 35 % Keks | 10 % Armbrust | 10 % Helm | 10 % Schild | 10 % Anker.
+    let reward;
+    if(golden){
+      reward = "axt";
+    } else {
+      const roll = Math.random();
+      reward =
+        roll < 0.25 ? "chainsaw" :
+        roll < 0.60 ? "cookie"   :
+        roll < 0.70 ? "armbrust" :
+        roll < 0.80 ? "helm"     :
+        roll < 0.90 ? "schild"   :
+                      "anker";
+    }
     const rewardInChest = el("g", { transform:"translate(0 -4)", cursor:"pointer", style:"display:none" }, chestG);
     if(reward === "cookie"){
       addHalo(rewardInChest, 12);
@@ -1282,6 +1861,24 @@
       el("image", { href:"Fertige Bilder/Armbrust_ungeladen_nobg.png",
                      x:-13, y:-15, width:26, height:30,
                      preserveAspectRatio:"xMidYMid meet" }, rewardInChest);
+    } else if(reward === "schild"){
+      addHalo(rewardInChest, 14, "#5a3a1a");
+      el("image", { href:"Fertige Bilder/Schild_mit_Stachel_nobg.png",
+                     x:-11, y:-15, width:22, height:30,
+                     preserveAspectRatio:"xMidYMid meet" }, rewardInChest);
+    } else if(reward === "anker"){
+      addHalo(rewardInChest, 13, "#3a3d42");
+      // Anker (SVG): Ring oben, Schaft, Querstange, geschwungene Fluken unten
+      el("circle",{ cx:0, cy:-9, r:3, fill:"none", stroke:"#c0c4c8","stroke-width":2 }, rewardInChest);
+      el("rect",  { x:-1, y:-6, width:2, height:14, fill:"#c0c4c8" }, rewardInChest);
+      el("line",  { x1:-6, y1:-3, x2:6, y2:-3, stroke:"#c0c4c8","stroke-width":1.8,"stroke-linecap":"round" }, rewardInChest);
+      el("path",  { d:"M -7 4 Q -9 10 -3 10 L -1 8 Z", fill:"#c0c4c8", stroke:"#3a3d42","stroke-width":.7 }, rewardInChest);
+      el("path",  { d:"M 7 4 Q 9 10 3 10 L 1 8 Z",   fill:"#c0c4c8", stroke:"#3a3d42","stroke-width":.7 }, rewardInChest);
+    } else if(reward === "axt"){
+      addHalo(rewardInChest, 13, "#5a3a1a");
+      el("image", { href:"Fertige Bilder/Axt_nobg.png",
+                     x:-10, y:-15, width:20, height:30,
+                     preserveAspectRatio:"xMidYMid meet" }, rewardInChest);
     } else {
       addHalo(rewardInChest, 12);
       el("path",{ d:"M -8 2 A 8 8 0 0 1 8 2 Z", fill:"#7a4a25", stroke:"#5c3618","stroke-width":1 }, rewardInChest);
@@ -1293,10 +1890,10 @@
     const hintText = el("text", { x:0, y:1, "text-anchor":"middle","dominant-baseline":"central",
                 "font-family":"'Segoe UI',sans-serif","font-size":12,"font-weight":"bold",
                 fill:"#fff" }, hint);
-    hintText.textContent = "drücke E (0/5)";
+    hintText.textContent = `drücke E (0/${pressesNeeded})`;
     solids.push({ x, y:y+4, r:16 });
     treeNodes.push({ node:chestG, baseY:y+16 });
-    const chest = { x, y, presses:0, opened:false, rewardTaken:false, reward,
+    const chest = { x, y, presses:0, pressesNeeded, opened:false, rewardTaken:false, reward, golden,
                     lid, rewardInChest, hint, hintText };
     chests.push(chest);
     rewardInChest.addEventListener("mousedown", e=>e.stopPropagation());
@@ -1307,12 +1904,18 @@
       if(reward === "chainsaw" && player.ownsChainsaw) return;
       if(reward === "armbrust" && player.ownsArmbrust) return;
       if(reward === "helm"     && player.ownsHelm)     return;
+      if(reward === "schild"   && player.ownsSchild)   return;
+      if(reward === "anker"    && player.ownsAnker)    return;
+      if(reward === "axt"      && player.ownsAxt)      return;
       chest.rewardTaken = true;
       rewardInChest.style.display = "none";
       if(reward === "cookie")        pickupCookie();
       else if(reward === "chainsaw") pickupChainsaw();
       else if(reward === "armbrust") pickupArmbrust();
-      else                            pickUpHelm();
+      else if(reward === "helm")     pickUpHelm();
+      else if(reward === "schild")   pickupSchild();
+      else if(reward === "anker")    pickupAnker();
+      else if(reward === "axt")      pickupAxt();
     });
     return chest;
   }
@@ -1334,27 +1937,61 @@
     // Helper: Pixel-Koordinate im PNG → Welt-Koordinate
     const px = pxImg => x - W/2 + pxImg * W / iw;
     const py = pyImg => y - H/2 + pyImg * H / ih;
-    // Hitbox für das Ladengebäude (nur der Kiosk links — die Regenschirme rechts bleiben Deko).
-    // Bildfläche des Ladens ca. x:25–495, y:170–540. Drei überlappende Kreise entlang der Wand.
+    // Hitboxen: Ladengebäude (links, Kiosk-Wand als Rechteck) + 3 Regenschirme (rechts, Kreise).
+    // Kiosk: Rechteck 130×30 Weltunits, insgesamt +24 y nach unten (13+11) — top-left py(350)+9.
     const bx = px(260);
-    solids.push({ x: bx, y: py(240), r: 34 });
-    solids.push({ x: bx, y: py(340), r: 34 });
-    solids.push({ x: bx, y: py(460), r: 34 });
-    // Tiefen-Referenz: das PNG als Hintergrundschicht der ganzen Struktur — kleiner baseY,
-    // damit die Truhe (baseY = chestY + 16) und die Item-Drops garantiert DARÜBER rendern.
-    // Alternative wäre ein baseY am Fuß des Ladens, aber dann verdeckt das grüne Boden-Oval die Truhe.
+    wallRects.push({ x: bx - 65, y: py(350) + 9, w: 130, h: 30 });
+    solids.push({ x: px(760),  y: py(454), r: 7 });                 // Regenschirm 1 (links) — (+3w x, -12w y)
+    solids.push({ x: px(910),  y: py(605), r: 7 });                 // Regenschirm 2 (mitte-unten) — (+9w x)
+    solids.push({ x: px(1042), y: py(487), r: 7 });                 // Regenschirm 3 (rechts) — (-2,5w x, -17w y)
+    // Hintergrund-Schicht: das PNG mit niedrigem baseY, damit die Truhe DARÜBER rendert.
     treeNodes.push({ node: img, baseY: py(0) });
+    // Zwei Overlay-Kopien des PNG mit höherem baseY, damit der Spieler HINTER Laden/Regenschirme
+    // rendert, wenn er "oberhalb" davon steht. Beide Overlays werden per CSS clip-path so
+    // beschnitten, dass die Truhen-Zone (image x ≈ 542–662) frei bleibt — Truhe bleibt sichtbar.
+    const imgOverlayL = el("image", {
+      href: "Fertige Bilder/Doenerladen_1_nobg.png",
+      x: x - W/2, y: y - H/2, width: W, height: H,
+      preserveAspectRatio: "xMidYMid meet",
+      style: "clip-path: inset(0 52.7% 0 0); pointer-events:none;"   // nur linke 47.3% (Ladengebäude)
+    }, treeLayer);
+    treeNodes.push({ node: imgOverlayL, baseY: py(540) });          // Fuß des Ladens
+    // Rechte Seite (3 Regenschirme) — in DREI Overlays gesplittet, damit der mittlere
+    // Regenschirm einen eigenen (weiter südlich liegenden) Übergang bekommt.
+    // Regenschirm-Positionen (PNG x): 750 (links), 880 (mitte), 1050 (rechts).
+    // Zonen: L 662–815, M 815–970, R 970–1145.
+    const imgOverlayRL = el("image", {
+      href: "Fertige Bilder/Doenerladen_1_nobg.png",
+      x: x - W/2, y: y - H/2, width: W, height: H,
+      preserveAspectRatio: "xMidYMid meet",
+      style: "clip-path: inset(0 28.82% 0 57.8%); pointer-events:none;"
+    }, treeLayer);
+    treeNodes.push({ node: imgOverlayRL, baseY: py(510) });     // Fuß linker Regenschirm
+    const imgOverlayRM = el("image", {
+      href: "Fertige Bilder/Doenerladen_1_nobg.png",
+      x: x - W/2, y: y - H/2, width: W, height: H,
+      preserveAspectRatio: "xMidYMid meet",
+      style: "clip-path: inset(0 15.28% 0 71.18%); pointer-events:none;"
+    }, treeLayer);
+    treeNodes.push({ node: imgOverlayRM, baseY: py(625) });     // Fuß mittlerer Regenschirm (niedriger)
+    const imgOverlayRR = el("image", {
+      href: "Fertige Bilder/Doenerladen_1_nobg.png",
+      x: x - W/2, y: y - H/2, width: W, height: H,
+      preserveAspectRatio: "xMidYMid meet",
+      style: "clip-path: inset(0 0 0 84.72%); pointer-events:none;"
+    }, treeLayer);
+    treeNodes.push({ node: imgOverlayRR, baseY: py(560) });     // Fuß rechter Regenschirm
     // Truhe aufs große grüne Oval (Bildmitte, zwischen Laden und Regenschirmen).
     // Netto: +2 px in X (vorher -3, nun +5 zurück), -6 px in Y, Schatten weg.
     makeChest(px(600) + 2, py(465) - 6, { noShadow:true });
     // Item-Drop auf braunes Oval links (unter dem Laden) — netto -9 px in X
     const it1 = el("g", { transform:`translate(${px(125) - 9} ${py(610)})` }, treeLayer);
     makeOreDrop(it1, 0, 0, 1);
-    treeNodes.push({ node: it1, baseY: py(618) });
+    treeNodes.push({ node: it1, baseY: py(618), groundItem: true });
     // Item-Drop auf braunes Oval rechts (unter den Regenschirmen) — netto +22 px rechts, -5 px oben
     const it2 = el("g", { transform:`translate(${px(970) + 22} ${py(630) - 5})` }, treeLayer);
     makeOreDrop(it2, 0, 0, 1);
-    treeNodes.push({ node: it2, baseY: py(638) - 5 });
+    treeNodes.push({ node: it2, baseY: py(638) - 5, groundItem: true });
   }
 
   // Bogdan-Team-Basis: alternative Truhen-Struktur.
@@ -1371,16 +2008,14 @@
     }, treeLayer);
     const px = pxImg => x - W/2 + pxImg * W / iw;
     const py = pyImg => y - H/2 + pyImg * H / ih;
-    // Fünf Felsen als Hitboxen (Positionen aus dem PNG geschätzt).
-    solids.push({ x: px(190), y: py(490), r: 32 });   // Fels ganz links
-    solids.push({ x: px(320), y: py(380), r: 36 });   // Fels links-hinten
-    solids.push({ x: px(510), y: py(340), r: 42 });   // Zentraler großer Fels
-    solids.push({ x: px(770), y: py(420), r: 34 });   // Fels rechts-mitte (hinter der Fahne)
-    solids.push({ x: px(960), y: py(470), r: 36 });   // Fels rechts außen
-    // Fahnenmast — dünner brauner Balken
-    solids.push({ x: px(707), y: py(460), r: 8 });
-    // Rote Signal-Kugel auf schwarzem Sockel (unten links)
-    solids.push({ x: px(245), y: py(640), r: 14 });
+    // Alle 5 Felsen — Rechtecke (90 × 40 Weltunits), per Grünes-Auge-Tool feinjustiert.
+    wallRects.push({ x: px(190) - 43, y: py(490) - 8,    w: 90, h: 40 });   // Fels ganz links   (-3w x, +12w y)
+    wallRects.push({ x: px(320) + 2,  y: py(380),        w: 90, h: 40 });   // Fels links-hinten (+47w x, +20w y)
+    wallRects.push({ x: px(510) - 18, y: py(340) - 7,    w: 90, h: 40 });   // Zentraler Fels    (+27w x, +13w y)
+    wallRects.push({ x: px(770) - 72, y: py(420) - 11.5, w: 90, h: 40 });   // Fels rechts-mitte (-27w x, +8.5w y)
+    wallRects.push({ x: px(960) - 46, y: py(470),        w: 90, h: 40 });   // Fels rechts außen (-1w x, +20w y)
+    // Rote Signal-Kugel auf schwarzem Sockel (unten links) — verschoben (+19w x, +1w y), ⌀ 25.
+    solids.push({ x: px(310), y: py(643), r: 12.5 });
     // Bild-baseY liegt etwa auf Fahnenmast-Fuß-Höhe (py 500). Dadurch:
     // - Spieler UNTERHALB dieser Linie (in/vor dem Kessel) rendert VOR den Felsen/Fahne → sichtbar
     // - Spieler OBERHALB (hinter Kessel/Fahne) rendert HINTER dem Bild → wird korrekt verdeckt
@@ -1404,19 +2039,17 @@
     }, treeLayer);
     const px = pxImg => x - W/2 + pxImg * W / iw;
     const py = pyImg => y - H/2 + pyImg * H / ih;
-    // Turm-Zylinder: 3 vertikal gestapelte Kreis-Hitboxen entlang der Mittelachse.
-    solids.push({ x: px(500), y: py(200), r: 42 });   // oberes Stockwerk
-    solids.push({ x: px(500), y: py(390), r: 42 });   // mittleres Stockwerk
-    solids.push({ x: px(500), y: py(570), r: 40 });   // unteres Stockwerk / Tür-Bereich
+    // Turm-Zylinder als Rechteck (65 × 50 Weltunits). Per Grünes-Auge-Tool -9w x, +43w y verschoben.
+    wallRects.push({ x: px(500) - 41.5, y: py(385) + 18, w: 65, h: 50 });
     // Depth-Sort: baseY am Fuß des Turms (Türunterkante). Spieler UNTERHALB rendert vor
     // dem Turm, Spieler OBERHALB (hinter dem Turm) wird verdeckt.
     treeNodes.push({ node: img, baseY: py(630) });
-    // Truhe auf dem grünen Oval vor dem Turm
-    makeChest(px(475), py(720), { noShadow:true });
-    // Item-Drop im braunen Oval links neben dem Turm-Fuß
-    const itemG = el("g", { transform: `translate(${px(180)} ${py(640)})` }, treeLayer);
+    // Truhe auf dem grünen Oval vor dem Turm (-3 X, -5 Y Feinausrichtung)
+    makeChest(px(475) - 3, py(720) - 5, { noShadow:true });
+    // Item-Drop im braunen Oval links neben dem Turm-Fuß (+4 X, +5 Y Feinausrichtung)
+    const itemG = el("g", { transform: `translate(${px(180) + 4} ${py(640) + 5})` }, treeLayer);
     makeOreDrop(itemG, 0, 0, 1);
-    treeNodes.push({ node: itemG, baseY: py(660) });
+    treeNodes.push({ node: itemG, baseY: py(660) + 5, groundItem: true });
   }
 
   function windmill(x, y){
@@ -1439,7 +2072,174 @@
     // Random-Item am Oval-Platz rechts vom Fass (Positions gemessen aus PNG)
     const itemG = el("g", { transform:`translate(${x + 99} ${y + 10})` }, treeLayer);
     makeOreDrop(itemG, 0, 0, 1);
-    treeNodes.push({ node: itemG, baseY: y + 16 });
+    treeNodes.push({ node: itemG, baseY: y + 16, groundItem: true });
+  }
+
+  // Rankenwald: große Wald-Szene mit 2 Rankenbäumen, 3 Steinen, 2 Grasbündeln und
+  // 7 Item-Slots (6 braune Boden-Ovale + 1 am Ende des rechten Astes). Truhen-Struktur
+  // OHNE Truhe — der komplette Loot besteht aus den 7 Item-Drops.
+  function rankenwald(x, y){
+    const W = 412.5, H = 307.5;
+    const iw = 1154, ih = 859;
+    const img = el("image", {
+      href: "Fertige Bilder/Rankenwald_nobg.png",
+      x: x - W/2, y: y - H/2, width: W, height: H,
+      preserveAspectRatio: "xMidYMid meet",
+      "pointer-events": "none"
+    }, treeLayer);
+    const px = pxImg => x - W/2 + pxImg * W / iw;
+    const py = pyImg => y - H/2 + pyImg * H / ih;
+
+    // Kollisions-Hitboxen (Positionen aus dem PNG gemessen, Radien 0.75× für 25%-kleinere Struktur)
+    // Linker Rankenbaum-Stamm — 1 Kreis. Verschoben: +15 rechts, 25 nach oben (py(470) statt 495).
+    solids.push({ x: px(505), y: py(470), r: 16.5 });
+    // Rechter Rankenbaum-Stamm
+    solids.push({ x: px(830), y: py(680), r: 16.5 });
+    // Linker Stein (großer wolkenförmiger Fels) — kleinere Hitboxen, beide 5 nach oben.
+    solids.push({ x: px(270), y: py(485), r: 20 });
+    solids.push({ x: px(360), y: py(495), r: 16 });
+    // Mittlerer Stein mit Moos — linke Hitbox zusätzlich 10 nach links.
+    solids.push({ x: px(370), y: py(660), r: 20 });
+    solids.push({ x: px(450), y: py(670), r: 16 });
+    // Rechter Stein unten — linker Kreis um 10 links + 5 unten; rechter Kreis zusätzlich 10 nach unten.
+    solids.push({ x: px(948), y: py(775), r: 20 });
+    solids.push({ x: px(1038), y: py(790), r: 16 });
+    // Grasbündel: 8 Grashalme (5 oben, 3 unten). Jeder Halm hat eine eigene Hitbox
+    // an seiner Basis. Radius vergrößert (6 img-px statt 2.5) für merklichere Kollision.
+    // Oberes Bündel — 5 Halme, mit dem Grünes-Auge-Tool feinausgerichtet
+    // (Weltunit-Δ mit Faktor iw/W ≈ 2,8 zu PNG-px umgerechnet).
+    solids.push({ x: px(137), y: py(371.5), r: 6 * (H/ih) });   // Halm 1 (-3 x, +34 y)
+    solids.push({ x: px(163), y: py(343.5), r: 6 * (H/ih) });   // Halm 2 (+8 x, +6 y)
+    solids.push({ x: px(192), y: py(334.5), r: 6 * (H/ih) });   // Halm 3 (+17 x, -3 y)
+    solids.push({ x: px(220), y: py(331.5), r: 6 * (H/ih) });   // Halm 4 (+25 x, -6 y)
+    solids.push({ x: px(251), y: py(323.5), r: 6 * (H/ih) });   // Halm 5 (+36 x, -14 y)
+    // Unteres Bündel — 3 Halme, mit dem Grünes-Auge-Tool feinausgerichtet
+    // (Weltunit-Δ mit Faktor iw/W ≈ 2,8 zu PNG-px umgerechnet).
+    solids.push({ x: px(126), y: py(582.5), r: 6 * (H/ih) });   // Halm 6 (+3 x, +28 y)
+    solids.push({ x: px(150), y: py(561.5), r: 6 * (H/ih) });   // Halm 7 (+6 x, +11 y)
+    solids.push({ x: px(171), y: py(544.5), r: 6 * (H/ih) });   // Halm 8 (+6 x, -3 y)
+
+    // Base-Image mit sehr niedriger baseY → wird zuerst gezeichnet. Danach kommen die
+    // Overlay-Kopien für Bäume/Steine/Grasbündel, jeweils mit ihrem echten Fuß-baseY,
+    // damit der Spieler dahinter verschwinden kann (wie hinter echten 3D-Objekten).
+    treeNodes.push({ node: img, baseY: py(150) });
+
+    // Helper: erstellt ein Overlay des Base-PNGs, per clip-path auf einen Bereich beschnitten.
+    const overlay = (topPct, rightPct, bottomPct, leftPct, baseY) => {
+      const ov = el("image", {
+        href: "Fertige Bilder/Rankenwald_nobg.png",
+        x: x - W/2, y: y - H/2, width: W, height: H,
+        preserveAspectRatio: "xMidYMid meet",
+        style: `clip-path: inset(${topPct}% ${rightPct}% ${bottomPct}% ${leftPct}%); pointer-events:none;`
+      }, treeLayer);
+      treeNodes.push({ node: ov, baseY });
+    };
+
+    // Linker Baum — Krone + Ranken + Stamm. Clip endet bei y=540 (schließt item#2 bei y=544 aus).
+    // Bbox x 260–680, y 20–540 → inset(2.33, 41.07, 37.14, 22.53). baseY am Stammfuß py(555).
+    overlay(2.33, 41.07, 37.14, 22.53, py(555));
+
+    // Rechter Baum — Bbox x 620–990. y-Grenze weiter nach oben gezogen (bis y=655), damit
+    // der obere Rand vom braunen Oval bei item #4 (~y 680–710) SICHER nicht mehr im Overlay
+    // liegt. Sonst kann dieser Randstreifen als "Overlay vor dem Spieler" gerendert werden.
+    // inset(23.28, 14.21, 23.75, 53.73). baseY am Stammfuß py(720).
+    overlay(23.28, 14.21, 23.75, 53.73, py(720));
+
+    // Linker Stein — Bbox x 190–380, y 430–540 → inset(50.06, 67.07, 37.14, 16.46), baseY py(510).
+    overlay(50.06, 67.07, 37.14, 16.46, py(510));
+    // Mittlerer Stein (mit Moos) — Bbox x 260–540, y 590–720 → inset(68.68, 53.20, 16.18, 22.53).
+    // baseY = südlicher Rand der Hitbox (py 660 + r 20 world ≈ py 716) statt py(680), damit
+    // der Spieler nicht schon vor der Stein-Südkante als "davorstehend" gilt.
+    overlay(68.68, 53.20, 16.18, 22.53, py(716));
+    // Rechter Stein — Bbox x 920–1150, y 730–810 → inset(84.98, 0.35, 5.70, 79.72), baseY py(800).
+    overlay(84.98, 0.35, 5.70, 79.72, py(800));
+
+    // Oberes Grasbündel — Bbox x 130–235, y 210–345 → inset(24.45, 79.64, 59.84, 11.27).
+    // baseY = südlichster Halm-Hitbox-Boden (Halm 1 bei py 371.5 + r ≈ py 378) statt py(340).
+    overlay(24.45, 79.64, 59.84, 11.27, py(378));
+    // Unteres Grasbündel — Bbox x 70–170, y 450–555 → inset(52.39, 85.27, 35.39, 6.07).
+    // baseY = südlichster Halm-Hitbox-Boden (Halm 6 bei py 582.5 + r ≈ py 589) statt py(555).
+    overlay(52.39, 85.27, 35.39, 6.07, py(589));
+
+    // 7 Item-Drops (6 braune Boden-Ovale + Astspitze rechts)
+    const spots = [
+      [197, 369],   // 1. oben-links (unter erstem Grasbündel)
+      [503, 544],   // 2. mitte, rechts vom linken Stein
+      [199, 587],   // 3. mitte-links unten (unter zweitem Grasbündel)
+      [726, 691],   // 4. mitte-rechts, zwischen den Bäumen
+      [305, 745],   // 5. unten mitte-links
+      [537, 746],   // 6. unten mitte-rechts
+      [1006, 474],  // 7. Astspitze rechts (oval am Ende des Astes)
+    ];
+    for(const [ix, iy] of spots){
+      const itemG = el("g", { transform:`translate(${px(ix)} ${py(iy)})` }, treeLayer);
+      makeOreDrop(itemG, 0, 0, 1);
+      // Astspitzen-Item (auf dem Ast, hängt in der Luft) ist "elevated" → wird nach dem
+      // Spieler gezeichnet. Alle Bodenoval-Items sind "groundItem" → hinter dem Spieler.
+      const isBranchTip = (ix === 1006 && iy === 474);
+      // Item #4 (rechtestes normales Oval, x=726) soll IMMER hinter dem Spieler sein
+      // — sonst wandert der obere Teil des Ovals in manchen Positionen über den Spieler.
+      const alwaysBehind = (ix === 726 && iy === 691);
+      treeNodes.push({
+        node: itemG,
+        baseY: py(840),
+        groundItem: !isBranchTip,
+        elevated: isBranchTip,
+        alwaysBehind
+      });
+    }
+  }
+
+  // Zantling-Lager: makabres Banden-Lager mit grüner Rekrutierungs-Tafel,
+  // Fahnenmast (dunkelblaue Flagge mit Zantling-Wappen), Hütte rechts,
+  // 2 Erdstellen mittig (Item-Drops) und einer GOLDENEN Truhe in der Hütte (10× E zum Öffnen).
+  // Bild: Zantling_Lager_nobg.png (1150×811). Größe im Spiel ~340×240 (bogdan-Klasse).
+  function zantlingLager(x, y){
+    const W = 340, H = 240;
+    const iw = 1150, ih = 811;
+    const img = el("image", {
+      href: "Fertige Bilder/Zantling_Lager_nobg.png",
+      x: x - W/2, y: y - H/2, width: W, height: H,
+      preserveAspectRatio: "xMidYMid meet"
+    }, treeLayer);
+    const px = pxImg => x - W/2 + pxImg * W / iw;
+    const py = pyImg => y - H/2 + pyImg * H / ih;
+    // Hitboxen (per Grünes-Auge-Tool feinjustiert):
+    // - Grüne Rekrutierungs-Tafel: Feinjustierung +15w x, +20w y.
+    wallRects.push({ x: px(115) - 5 + 15, y: py(410) - 10 + 20, w: 90, h: 40 });
+    // - Fahnenmast: dünner Kreis am Fuß. Feinjustierung -1w x, -17w y.
+    solids.push({ x: px(578) - 1, y: py(550) - 17, r: 8 });
+    // - Hütte (Bbox ca 680..1080 × 200..620): komplett solide, DOPPELT so hoch (nach unten verlängert).
+    const hutX0 = px(680), hutY0 = py(200);
+    const hutW  = (1080 - 680) * W / iw;   // ~118 Weltunits
+    const hutH  = (620  - 200) * H / ih;   // ~124 Weltunits
+    wallRects.push({ x: hutX0 + 7, y: hutY0 + 50, w: hutW - 10, h: hutH / 2 - 15 });
+    // Depth-Sort: baseY auf Höhe der Flaggen-Hitbox (py(550) - 17). Spieler über dieser Linie
+    // (z. B. hinter der Hütte oder Fahne) wird verdeckt; Spieler unterhalb rendert davor.
+    // Die goldene Truhe (baseY ≈ py(680) - 24) bleibt weiterhin sichtbar davor.
+    treeNodes.push({ node: img, baseY: py(550) - 17 });
+    // Goldene Truhe: 40 Weltunits nach oben verschoben (Feinjustierung -50 +10).
+    // 10× E zum Öffnen.
+    makeChest(px(880), py(680) - 40, { golden:true, pressesNeeded:10 });
+    // 2 Item-Drops in den zwei Erdstellen (dunkelgrüne Löcher unten mittig).
+    // PNG-Basis + Feinjustierung (dx, dy in Weltunits) per Grünes-Auge-Tool.
+    // Linkes Item: -10 x, +5 y — Rechtes Item: -7 x, -35 y.
+    const drops = [
+      { ix:500, iy:590, dx:-14, dy: 5 },
+      { ix:610, iy:665, dx:-12, dy:-35 },
+    ];
+    for(const d of drops){
+      const wx = px(d.ix) + d.dx;
+      const wy = py(d.iy) + d.dy;
+      const itemG = el("g", { transform:`translate(${wx} ${wy})` }, treeLayer);
+      makeOreDrop(itemG, 0, 0, 1);
+      treeNodes.push({ node: itemG, baseY: wy + 6, groundItem: true });
+    }
+    // Zwei Zantling Lv. 2 direkt beim Lager: platziert VOR (unterhalb) der Struktur, sodass
+    // sie außerhalb des PNG-Bboxes stehen und nicht von der Depth-Sortierung verdeckt werden.
+    // Deferred — enemies[] existiert bei Struktur-Erzeugung noch nicht, deshalb Queue.
+    structureEnemySpawns.push({ type:"zantling2", x: x - 80, y: y + 160 });
+    structureEnemySpawns.push({ type:"zantling2", x: x + 80, y: y + 160 });
   }
 
   // Zustand für den Wohnwagen und seine Bewohner (Kristall-Tierchen)
@@ -1581,21 +2381,11 @@
     return g;
   }
 
-  // Bäume verteilen, Startbereich in der Mitte frei halten,
-  // und großzügigen Abstand zum Dorf halten (damit Baumkronen nichts im Dorf verdecken)
-  for(let i=0;i<520;i++){                                    // 4× mehr Bäume (vorher 130)
-    let x,y,ok,t=0;
-    do{
-      x=rand(BORDER+40,WORLD.w-BORDER-40); y=rand(BORDER+40,WORLD.h-BORDER-40); ok=true;
-      if(inVillageArea(x,y,110)) ok=false;
-      if(inGraveyard(x,y,20)) ok=false;
-      for(const s of solids){ if(Math.hypot(x-s.x,y-s.y)<90){ok=false;break;} }
-    } while(!ok && ++t<40);
-    if(ok) tree(x,y, rand(.8,1.4));
-  }
+  // Grün/orange Bäume werden jetzt am ENDE der Setup-Sektion platziert (nach allen Strukturen),
+  // damit sie per structureSpots-Check keine Struktur berühren.
 
   // ---- Tote Bäume auf dem Friedhof (kahl, nur Äste) ----
-  for(let i = 0; i < 8; i++){
+  if(!SHOWCASE) for(let i = 0; i < 8; i++){
     let x, y, ok, t = 0;
     do {
       const a = Math.random() * Math.PI * 2;
@@ -1900,6 +2690,59 @@
     h.style.opacity = "1"; setTimeout(() => h.style.opacity = "0", 2800);
   }
 
+  // Dunkles Eisen: 50 % Drop vom Stahlbetrachter — kantiger Klumpen, dunkles Metall, leichter Glanz.
+  function drawDarkIronIcon(g){
+    // Schatten am Boden
+    el("ellipse", { cx:0, cy:10, rx:8, ry:2.2, fill:"#000", opacity:.4 }, g);
+    // Erz-Klumpen (unregelmäßiger dunkler Fels-Umriss)
+    el("polygon", { points:"-8,-3 -5,-9 2,-10 8,-6 9,1 6,8 -2,9 -8,4",
+                    fill:"#2a2f38", stroke:"#0e1116","stroke-width":1 }, g);
+    // Innere Kanten für Facetten-Look
+    el("polyline", { points:"-5,-9 -2,-2 6,-6", fill:"none", stroke:"#4a5260","stroke-width":.9, opacity:.7 }, g);
+    el("polyline", { points:"-2,-2 -6,4 -2,8",  fill:"none", stroke:"#4a5260","stroke-width":.9, opacity:.7 }, g);
+    // Metallischer Glanz-Streifen
+    el("path", { d:"M -4 -6 Q 0 -3 3 -8", fill:"none", stroke:"#8a92a0","stroke-width":1.1, opacity:.85, "stroke-linecap":"round" }, g);
+    el("circle", { cx:-3, cy:3, r:1.1, fill:"#6a7280", opacity:.6 }, g);
+  }
+  const droppedDarkIron = new Set();
+  function dropDarkIron(x, y){
+    const dx = clamp(x + rand(-25, 25), BORDER+20, WORLD.w-BORDER-20);
+    const dy = clamp(y + rand(-25, 25), BORDER+20, WORLD.h-BORDER-20);
+    const g = el("g", { transform:`translate(${dx} ${dy})`, cursor:"pointer" }, world);
+    addHalo(g);
+    drawDarkIronIcon(g);
+    droppedDarkIron.add(g);
+    g.addEventListener("mousedown", e => e.stopPropagation());
+    g.addEventListener("click", e => {
+      e.stopPropagation();
+      g.remove(); droppedDarkIron.delete(g); pickupDarkIron();
+    });
+  }
+  function pickupDarkIron(){
+    player.darkIron++;
+    const h = document.getElementById("hint");
+    h.textContent = `⛓️ Dunkles Eisen aufgehoben! (${player.darkIron})  ·  Verkaufshaus: 5 E`;
+    h.style.opacity = "1"; setTimeout(() => h.style.opacity = "0", 2800);
+  }
+  // Axt-Drop von Untoten (1 % Chance) — klickbares Boden-Item mit gelbem Halo.
+  const droppedAxts = new Set();
+  function dropAxt(x, y){
+    const dx = clamp(x + rand(-25, 25), BORDER+20, WORLD.w-BORDER-20);
+    const dy = clamp(y + rand(-25, 25), BORDER+20, WORLD.h-BORDER-20);
+    const g = el("g", { transform:`translate(${dx} ${dy})`, cursor:"pointer" }, world);
+    addHalo(g, 16);
+    el("image", { href:"Fertige Bilder/Axt_nobg.png",
+                  x:-10, y:-16, width:20, height:32,
+                  preserveAspectRatio:"xMidYMid meet" }, g);
+    droppedAxts.add(g);
+    g.addEventListener("mousedown", e => e.stopPropagation());
+    g.addEventListener("click", e => {
+      e.stopPropagation();
+      g.remove(); droppedAxts.delete(g);
+      pickupAxt();
+    });
+  }
+
   let droppedWaldHelm2=null;
   function dropWaldHelm2(x,y){
     const dx=clamp(x+rand(-45,45),BORDER+20,WORLD.w-BORDER-20), dy=clamp(y+rand(-45,45),BORDER+20,WORLD.h-BORDER-20);
@@ -1940,6 +2783,31 @@
   function pickUpHelm(){
     player.ownsHelm=true;
     equipHelm();                          // legt automatisch an (und tauscht mit anderem Helm)
+  }
+  // Schild mit Stachel: Klick = Schlag mit Rückstoß, 25 DMG, 3 s Abklingzeit. Lebt in Slot 4.
+  function pickupSchild(){
+    player.ownsSchild = true;
+    // Spiritbox falls anwesend rausnehmen (dort ist der Schild-Platz), Rest überschreiben
+    if(slotContents[3] === "spiritbox") storeSpiritboxInChest();
+    slotContents[3] = "schild";
+    renderSlot4();
+    const h = document.getElementById("hint");
+    if(h){ h.textContent = "🛡️ Schild mit Stachel aufgehoben (Slot 4)"; h.style.opacity = "1"; setTimeout(()=>h.style.opacity="0", 3500); }
+  }
+  function pickupAnker(){
+    player.ownsAnker = true;
+    // Wenn Slot 1 gerade das Schwert trägt, wird es direkt durch den Anker ersetzt.
+    // (Kettensäge bleibt aktiv, falls sie in Slot 1 ist — der Spieler kann dann in der Truhe wechseln.)
+    if(slotContents[0] === "sword") equipAnker();
+    const h = document.getElementById("hint");
+    if(h){ h.textContent = "⚓ Anker aufgehoben (Slot 1)"; h.style.opacity = "1"; setTimeout(()=>h.style.opacity="0", 3500); }
+  }
+  function pickupAxt(){
+    player.ownsAxt = true;
+    // Wird immer direkt in Slot 1 ausgerüstet (goldene Truhe = starke Belohnung).
+    equipAxt();
+    const h = document.getElementById("hint");
+    if(h){ h.textContent = "🪓 Axt aufgehoben (Slot 1)"; h.style.opacity = "1"; setTimeout(()=>h.style.opacity="0", 3500); }
   }
   function pickUpWaldHelm(){
     player.ownsWaldHelm=true;
@@ -2220,6 +3088,122 @@
                "font-family":"'Segoe UI',sans-serif","font-size":12,"font-weight":"bold",
                fill:"#fff" }, sellHint).textContent = "drücke Leertaste";
   let nearSellShop=false, sellShopWasNear=false, inSellShop=false;
+
+  // ---- Spezial-Händler: erscheint an Tag 3, 6, 9, ... rechts neben dem Verkaufshaus ----
+  // Sprite: mystische Kapuzenfigur mit blauem Umhang und leuchtenden Augen.
+  const traderX = V.x1 - 60;         // 30 px rechts vom Verkaufshaus (sellHouse endet bei V.x1-90)
+  const traderY = V.y0 + 130;
+  const traderG = el("g", { transform:`translate(${traderX} ${traderY})`, style:"display:none" }, world);
+  // Schatten
+  el("ellipse", { cx:0, cy:20, rx:14, ry:4, fill:"#000", opacity:.4 }, traderG);
+  // Umhang
+  el("path", { d:"M -14 20 L -12 -8 Q -8 -18 0 -18 Q 8 -18 12 -8 L 14 20 Z",
+               fill:"#2a2a5a", stroke:"#151530", "stroke-width":1.5 }, traderG);
+  // Kapuze
+  el("path", { d:"M -12 -6 Q -14 -20 0 -22 Q 14 -20 12 -6 Q 6 -14 0 -14 Q -6 -14 -12 -6 Z",
+               fill:"#1a1a44", stroke:"#0a0a24", "stroke-width":1.2 }, traderG);
+  // Gesichts-Schatten (unter Kapuze)
+  el("ellipse", { cx:0, cy:-9, rx:6, ry:5, fill:"#050510" }, traderG);
+  // Leuchtende Augen
+  el("circle", { cx:-2.5, cy:-9, r:1.1, fill:"#7fe0ff" }, traderG);
+  el("circle", { cx: 2.5, cy:-9, r:1.1, fill:"#7fe0ff" }, traderG);
+  // Goldene Brosche
+  el("circle", { cx:0, cy:-1, r:2.2, fill:"#ffd86b", stroke:"#8b6a3a", "stroke-width":.8 }, traderG);
+  // "drücke E"-Hinweis über dem Kopf
+  const traderHint = el("g", { transform:"translate(0 -42)", style:"display:none" }, traderG);
+  el("rect", { x:-50, y:-11, width:100, height:20, rx:6, fill:"#151515", opacity:.85 }, traderHint);
+  el("text", { x:0, y:1, "text-anchor":"middle","dominant-baseline":"central",
+               "font-family":"'Segoe UI',sans-serif","font-size":7.5,"font-weight":"bold",
+               fill:"#7fe0ff" }, traderHint).textContent = "drücke E um zu handeln";
+
+  // Holzschild NEBEN dem Händler (rechts): zeigt den Mob, der das gewünschte Item dropt.
+  const traderSign = el("g", { transform:"translate(38 -6)", style:"display:none" }, traderG);
+  // Pfosten
+  el("rect", { x:-1.6, y:-4, width:3.2, height:22, fill:"#6e4a2b", stroke:"#3f2612","stroke-width":.6 }, traderSign);
+  // Schild-Brett (Holz mit Maserung)
+  el("rect", { x:-16, y:-24, width:32, height:22, rx:1.5, fill:"#a06a3a", stroke:"#3f2612","stroke-width":1 }, traderSign);
+  el("line", { x1:-14, y1:-18, x2:14, y2:-18, stroke:"#7a4a25","stroke-width":.5, opacity:.7 }, traderSign);
+  el("line", { x1:-14, y1:-8,  x2:14, y2:-8,  stroke:"#7a4a25","stroke-width":.5, opacity:.7 }, traderSign);
+  // Mob-Icon-Container (mittig auf dem Brett, wird dynamisch befüllt)
+  const traderSignIcon = el("g", { transform:"translate(0 -13)" }, traderSign);
+  // Mini-Tintengeist: schwarzer Würfel + Auge + Tentakel (halb-skaliert vom echten Sprite)
+  function drawMiniTintengeist(g){
+    el("path", { d:"M -6 1 Q -11 -1 -14 3", stroke:"#2a2a38","stroke-width":1.6,"stroke-linecap":"round", fill:"none" }, g);
+    el("path", { d:"M 6 1 Q 11 -1 14 3",   stroke:"#2a2a38","stroke-width":1.6,"stroke-linecap":"round", fill:"none" }, g);
+    el("rect", { x:-6, y:-6, width:12, height:12, rx:1.6, fill:"#1a1a24", stroke:"#000","stroke-width":.9 }, g);
+    el("circle", { cx:0, cy:0, r:3.4, fill:"#eef1f6" }, g);
+    el("circle", { cx:0, cy:0, r:1.6, fill:"#12121a" }, g);
+  }
+  // Mini-Stahlbetrachter: dunkle Kugel mit Lucke und roten Augen
+  function drawMiniSteelball(g){
+    el("circle", { cx:0, cy:0, r:7, fill:"#3a4048", stroke:"#1a1e24","stroke-width":.9 }, g);
+    el("path", { d:"M -5 -3 Q -1 -6 4 -4", stroke:"#525a63","stroke-width":1,"stroke-linecap":"round", fill:"none", opacity:.85 }, g);
+    el("circle", { cx:-3, cy:-3, r:1.2, fill:"#6a727c", opacity:.7 }, g);
+    el("rect", { x:-4, y:-1.2, width:8, height:2.6, rx:.5, fill:"#08090c", stroke:"#1a1e24","stroke-width":.4 }, g);
+    el("circle", { cx:-2, cy:0, r:.9, fill:"#ff2020" }, g);
+    el("circle", { cx: 2, cy:0, r:.9, fill:"#ff2020" }, g);
+  }
+  // Schild-Inhalt aktualisieren je nach aktuellem Trade-Bedarf
+  function updateTraderSign(){
+    while(traderSignIcon.firstChild) traderSignIcon.removeChild(traderSignIcon.firstChild);
+    if(!traderState.tradedTinten){
+      drawMiniTintengeist(traderSignIcon);
+    } else if(!traderState.tradedIron){
+      drawMiniSteelball(traderSignIcon);
+    }
+  }
+
+  // Denkwolke ÜBER dem Kopf: zeigt das aktuell gewünschte Item + Name darunter.
+  // Aufbau: cloudige Ellipse mit zwei kleinen "Blubber"-Kreisen unten (Verbindung zum Kopf).
+  const traderBubble = el("g", { transform:"translate(0 -70)", style:"display:none" }, traderG);
+  // Blubber (klein → groß)
+  el("circle", { cx:0, cy:24, r:2.2, fill:"#f4f6fa", stroke:"#1e1e40", "stroke-width":.9 }, traderBubble);
+  el("circle", { cx:0, cy:20, r:3.4, fill:"#f4f6fa", stroke:"#1e1e40", "stroke-width":.9 }, traderBubble);
+  // Haupt-Wolke (leicht unregelmäßiger Umriss)
+  el("path", { d:"M -28 6 Q -34 -2 -28 -8 Q -30 -18 -18 -18 Q -12 -24 -2 -22 Q 8 -25 16 -20 Q 28 -22 30 -12 Q 34 -6 28 2 Q 32 12 20 14 Q 12 20 0 16 Q -12 20 -20 14 Q -32 14 -28 6 Z",
+               fill:"#f4f6fa", stroke:"#1e1e40", "stroke-width":1.2, "stroke-linejoin":"round" }, traderBubble);
+  // Item-Icon (Container, wird dynamisch befüllt)
+  const traderBubbleIcon = el("g", { transform:"translate(0 -6)" }, traderBubble);
+  // Item-Name (unter dem Icon)
+  const traderBubbleName = el("text", { x:0, y:12, "text-anchor":"middle", "dominant-baseline":"central",
+                              "font-family":"'Segoe UI',sans-serif", "font-size":6, "font-weight":"800",
+                              fill:"#1a1a3a" }, traderBubble);
+  // SVG-Zeichnung: Tinten-Fläschchen (klein, für Wolke)
+  function drawBubbleTinten(g){
+    el("rect", { x:-2, y:-9, width:4, height:2.6, rx:.7, fill:"#4a3020", stroke:"#2a1810","stroke-width":.4 }, g);
+    el("rect", { x:-2.6, y:-7.5, width:5.2, height:1, fill:"#8a6a3a" }, g);
+    el("path", { d:"M -3.2 -6 L 3.2 -6 Q 4 -4 4 0 Q 4 7 0 7 Q -4 7 -4 0 Q -4 -4 -3.2 -6 Z",
+                 fill:"#12122a", stroke:"#050510","stroke-width":.7 }, g);
+    el("circle", { cx:1, cy:2, r:.8, fill:"#5a4aa0", opacity:.85 }, g);
+  }
+  // SVG-Zeichnung: dunkles Eisen (klumpen, klein)
+  function drawBubbleIron(g){
+    el("polygon", { points:"-5,-2 -3,-6 1,-7 5,-4 6,1 4,5 -1,6 -5,3",
+                    fill:"#2a2f38", stroke:"#0e1116","stroke-width":.7 }, g);
+    el("polyline", { points:"-3,-6 -1,-1 4,-4", fill:"none", stroke:"#4a5260","stroke-width":.5, opacity:.7 }, g);
+    el("path", { d:"M -2 -4 Q 0 -2 2 -5", fill:"none", stroke:"#8a92a0","stroke-width":.7, opacity:.85, "stroke-linecap":"round" }, g);
+  }
+  // Denkwolke-Inhalt aktualisieren je nach aktuellem Trade-Bedarf
+  function updateTraderBubble(){
+    // Icon-Container leeren
+    while(traderBubbleIcon.firstChild) traderBubbleIcon.removeChild(traderBubbleIcon.firstChild);
+    if(!traderState.tradedTinten){
+      drawBubbleTinten(traderBubbleIcon);
+      traderBubbleName.textContent = "Tinten-Essenz";
+    } else if(!traderState.tradedIron){
+      drawBubbleIron(traderBubbleIcon);
+      traderBubbleName.textContent = "Dunkles Eisen";
+    }
+  }
+  // Trader-State: welchen Tag zuletzt aktiv, welche Trades gemacht
+  const traderState = {
+    lastActiveDay: -1,        // an welchem Tag der Händler zuletzt aktiv war (verhindert Doppel-Reset)
+    tradedTinten: false,
+    tradedIron: false,
+    currentOffers: null,      // Array mit 3 Angeboten (Keys), oder null wenn UI zu
+  };
+  let nearTrader = false, traderWasNear = false, inTrader = false;
+
   const QUESTDOOR={ x:HCX, y:HY+45 };                    // Tür des Quests-Hauses
   const questBoard=document.getElementById("questBoard");
   let questShown=false;
@@ -2243,35 +3227,101 @@
     }
   }
 
+  // Gemeinsame Struktur-Spot-Liste: hier tragen sich sowohl Item- als auch Truhen-Strukturen
+  // mit ihrem tatsächlichen visuellen Radius ein. Neue Strukturen prüfen dagegen, damit die
+  // Bilder sich nicht mehr visuell überlappen (kleine Solids reichen dafür nicht).
+  const structureSpots = [];
+  // Wasser-Areale als Spawn-Blocker eintragen — Item- und Truhen-Strukturen sollen dort nicht spawnen.
+  for(const L of waterLakes){
+    structureSpots.push({ x:L.cx, y:L.cy, r:Math.max(L.rx, L.ry) + 30 });
+  }
+  if(waterRiver && waterRiver.points){
+    // Alle 3. Kurven-Punkt als Blocker eintragen (dicht genug für Overlap-Check).
+    for(let i = 0; i < waterRiver.points.length; i += 3){
+      const p = waterRiver.points[i];
+      structureSpots.push({ x:p[0], y:p[1], r:140 });
+    }
+  }
+
+  // NORMAL-MODUS: alle Zufalls-Spawns (Item-Strukturen, Wohnwagen, Truhen-Strukturen)
+  // SHOWCASE: alles nachfolgende überspringen, stattdessen Grid unten platzieren.
+  if(!SHOWCASE){
   // Rote Bäume mit Silber-Erz verteilen (außerhalb Dorf & Spawn) — 4× mehr auf der größeren Karte
   for(let i=0;i<56;i++){
+    // Erst die Struktur würfeln, damit wir den passenden Sicherheitsradius kennen.
+    const roll = Math.random();
+    // placeR = ungefährer visueller Halbmesser (bei Maximal-Scale) für Overlap-Check
+    // 12 gleich wahrscheinliche Item-Strukturen (~8.3 % je Slot).
+    let placeR;
+    if(roll < 1/12)        placeR = 35;    // roter Baum (Krone ~30)
+    else if(roll < 2/12)   placeR = 40;    // Steinstatue (Sockel + Loot-Kreise)
+    else if(roll < 3/12)   placeR = 95;    // Schwarzloch-Statue (W ≈ 180 bei s=1.2)
+    else if(roll < 4/12)   placeR = 100;   // Neuronenstern-Statue (W ≈ 197)
+    else if(roll < 5/12)   placeR = 55;    // Stern-Statue (W ≈ 99 bei s=1.2)
+    else if(roll < 6/12)   placeR = 55;    // Gravastern-Statue (W ≈ 99 bei s=1.2)
+    else if(roll < 7/12)   placeR = 85;    // Wasserpflanzen-Struktur (W ≈ 156 bei s=1.2)
+    else if(roll < 8/12)   placeR = 25;    // Beerenbusch
+    else if(roll < 9/12)   placeR = 55;    // Pilzkreis (R+Kappe ≈ 42 bei s=1.2)
+    else if(roll < 10/12)  placeR = 45;    // Sonnenblumen-Trio (~36 bei s=1.2)
+    else if(roll < 11/12)  placeR = 45;    // Rankentor (~33 bei s=1.2)
+    else                   placeR = 100;   // Großer Rankenbaum (W ≈ 185 bei s=1.2)
     let rx,ry,rok,rt=0;
     do{
       rx=rand(BORDER+40,WORLD.w-BORDER-40); ry=rand(BORDER+40,WORLD.h-BORDER-40); rok=true;
-      if(inVillageArea(rx,ry,55)) rok=false;                    // roter Baum/Statue/Beere: Erz-Kreis darunter
-      if(inGraveyard(rx,ry,30)) rok=false;                       // nicht auf dem Friedhof
+      if(inVillageArea(rx,ry,55)) rok=false;
+      if(inGraveyard(rx,ry,30)) rok=false;
+      if(inWater(rx, ry, placeR + 20)) rok=false;
       if(Math.hypot(rx-SPAWN.x,ry-SPAWN.y)<170) rok=false;
-      for(const s of solids){ if(Math.hypot(rx-s.x,ry-s.y)<110){rok=false;break;} }
-    } while(!rok && ++rt<50);
+      // Overlap-Check gegen bereits platzierte Strukturen mit echter Bild-Radius
+      for(const sp of structureSpots){
+        if(Math.hypot(rx-sp.x, ry-sp.y) < sp.r + placeR + 10){ rok=false; break; }
+      }
+      // Basis-Solid-Check (kleine Objekte wie schon platzierte Bäume dürfen nicht direkt darunter liegen)
+      if(rok) for(const s of solids){ if(Math.hypot(rx-s.x,ry-s.y)<40){rok=false;break;} }
+    } while(!rok && ++rt<80);
     if(rok){
-      const roll = Math.random();
-      if(roll < 0.4)       redTree(rx,ry, rand(1.0,1.3));           // 40 % roter Baum
-      else if(roll < 0.6)  statue(rx,ry, rand(1.0,1.2));            // 20 % Steinstatue
-      else if(roll < 0.8)  blackHoleStatue(rx,ry, rand(1.0,1.2));   // 20 % Schwarzloch-Statue
-      else                 berryBush(rx,ry, rand(1.0,1.35));        // 20 % Beerenbusch
+      structureSpots.push({ x:rx, y:ry, r:placeR });
+      if(roll < 1/12)        redTree(rx,ry, rand(1.0,1.3));
+      else if(roll < 2/12)   statue(rx,ry, rand(1.0,1.2));
+      else if(roll < 3/12)   blackHoleStatue(rx,ry, rand(1.0,1.2));
+      else if(roll < 4/12)   neutronStarStatue(rx,ry, rand(1.0,1.2));
+      else if(roll < 5/12)   starStatue(rx,ry, rand(1.0,1.2));
+      else if(roll < 6/12)   gravasternStatue(rx,ry, rand(1.0,1.2));
+      else if(roll < 7/12)   waterPlantStructure(rx,ry, rand(1.0,1.2));
+      else if(roll < 8/12)   berryBush(rx,ry, rand(1.0,1.35));
+      else if(roll < 9/12)   mushroomRing(rx,ry, rand(1.0,1.2));
+      else if(roll < 10/12)  sunflowerTrio(rx,ry, rand(1.0,1.2));
+      else if(roll < 11/12)  vineArch(rx,ry, rand(1.0,1.2));
+      else                   grosserRankenbaum(rx,ry, rand(1.0,1.2));
     }
   }
 
   // Wohnwagen: einmal zufällig platzieren (außerhalb Dorf & Spawn)
+  // Zwei-Phasen-Suche: Phase 1 strikt (inWater+solid-Check), Phase 2 relaxed (nur inWater knapp).
+  // Garantie: nach 500 Versuchen mit relaxed Constraints ist so gut wie immer Platz zu finden.
   {
     let cx,cy,cok,ct=0;
     do{
       cx=rand(BORDER+80,WORLD.w-BORDER-80); cy=rand(BORDER+80,WORLD.h-BORDER-80); cok=true;
-      if(inVillageArea(cx,cy,90)) cok=false;                    // Wohnwagen ist groß → 90 px Puffer
-      if(inGraveyard(cx,cy,60)) cok=false;                       // nicht auf dem Friedhof
+      if(inVillageArea(cx,cy,90)) cok=false;
+      if(inGraveyard(cx,cy,60)) cok=false;
+      if(inWater(cx, cy, 40)) cok=false;                         // Puffer entspannt (40 statt 120)
       if(Math.hypot(cx-SPAWN.x,cy-SPAWN.y)<260) cok=false;
-      for(const s of solids){ if(Math.hypot(cx-s.x,cy-s.y)<120){cok=false;break;} }
-    } while(!cok && ++ct<120);
+      // Solid-Check nur gegen KLEINE Solids (r<50) — Wasser-Solids (r 140..200) werden per inWater erledigt.
+      if(cok) for(const s of solids){
+        if(s.r < 50 && Math.hypot(cx-s.x,cy-s.y) < 120){ cok=false; break; }
+      }
+    } while(!cok && ++ct<500);
+    // Fallback: falls auch nach 500 Versuchen nichts geht (praktisch nie), akzeptiere die letzte Position
+    // solange sie nicht direkt im Dorf/Friedhof/Wasser liegt.
+    if(!cok){
+      for(let ft=0; ft<200 && !cok; ft++){
+        cx=rand(BORDER+80,WORLD.w-BORDER-80); cy=rand(BORDER+80,WORLD.h-BORDER-80); cok=true;
+        if(inVillageArea(cx,cy,90)) cok=false;
+        if(inGraveyard(cx,cy,60)) cok=false;
+        if(inWater(cx, cy, 0)) cok=false;
+      }
+    }
     if(cok){
       // Helfer zum Freischneiden: entfernt alle Baum-/Buschknoten in einem Radius um (px,py)
       const clearArea = (px, py, radius) => {
@@ -2310,24 +3360,31 @@
   // Gärten: 2..3 Baumkreise zufällig platzieren (außerhalb Dorf, Spawn, andere Solids)
   {
     const gardenCount = 10 + Math.floor(Math.random() * 3);     // 10, 11 oder 12 Truhen-Spawns
-    const gardenSpots = [];
     for(let n=0; n<gardenCount; n++){
+      // Struktur vorab würfeln — dann kennen wir den echten Platzbedarf für den Overlap-Check.
+      const rStruct = Math.random();
+      let placeR, isLarge, clearR;
+      if(rStruct < 1/7)       { placeR = 90;  isLarge = false; clearR = 100; }   // Garten
+      else if(rStruct < 2/7)  { placeR = 100; isLarge = false; clearR = 100; }   // Windmühle
+      else if(rStruct < 3/7)  { placeR = 180; isLarge = true;  clearR = 210; }   // Döner-Laden (W=340)
+      else if(rStruct < 4/7)  { placeR = 180; isLarge = true;  clearR = 210; }   // Bogdan-Basis (W=340)
+      else if(rStruct < 5/7)  { placeR = 110; isLarge = true;  clearR = 210; }   // Turm
+      else if(rStruct < 6/7)  { placeR = 220; isLarge = true;  clearR = 250; }   // Rankenwald (W=412)
+      else                    { placeR = 180; isLarge = true;  clearR = 210; }   // Zantling-Lager (W=340)
       let gx, gy, gok, gt=0;
       do{
         gx=rand(BORDER+80, WORLD.w-BORDER-80); gy=rand(BORDER+80, WORLD.h-BORDER-80); gok=true;
-        if(inVillageArea(gx, gy, 100)) gok=false;                // Garten inkl. Baumkreis → 100 px Puffer
-        if(inGraveyard(gx, gy, 60)) gok=false;                    // nicht auf dem Friedhof
+        if(inVillageArea(gx, gy, 100)) gok=false;
+        if(inGraveyard(gx, gy, 60)) gok=false;
+        if(inWater(gx, gy, placeR + 30)) gok=false;
         if(Math.hypot(gx-SPAWN.x, gy-SPAWN.y) < 260) gok=false;
-        for(const s of solids){ if(Math.hypot(gx-s.x, gy-s.y) < 150){ gok=false; break; } }
-        // Abstand zu bereits platzierten Gärten
-        for(const gs of gardenSpots){ if(Math.hypot(gx-gs.x, gy-gs.y) < 260){ gok=false; break; } }
+        // Overlap-Check gegen alle bereits platzierten Strukturen (Item- und Truhen-Strukturen)
+        for(const sp of structureSpots){
+          if(Math.hypot(gx-sp.x, gy-sp.y) < sp.r + placeR + 10){ gok=false; break; }
+        }
       } while(!gok && ++gt < 150);
       if(gok){
-        // Struktur zuerst würfeln, damit wir den passenden Freischlag-Radius wählen können.
-        // Große Strukturen (Döner-Laden 340×200, Bogdan-Basis 340×222, Turm 200×197) brauchen mehr Freiraum als 100.
-        const rStruct = Math.random();
-        const isLarge = rStruct >= 0.4;                                 // drei großen Strukturen sind in den letzten 60 %
-        const clearR = isLarge ? 210 : 100;
+        structureSpots.push({ x:gx, y:gy, r:placeR });
         // Bereich um die Truhen-Struktur freischlagen (Bäume + Büsche + Solids)
         for(let i=treeNodes.length-1;i>=0;i--){
           const t=treeNodes[i];
@@ -2340,15 +3397,73 @@
             if(bi>=0) bushes.splice(bi,1);
           }
         }
-        // 5 gleich wahrscheinliche Truhen-Strukturen (je 20 %)
-        if(rStruct < 0.2)       garden(gx, gy);
-        else if(rStruct < 0.4)  windmill(gx, gy);
-        else if(rStruct < 0.6)  donerLaden(gx, gy);
-        else if(rStruct < 0.8)  bogdanTeam(gx, gy);
-        else                    tower(gx, gy);
-        gardenSpots.push({ x:gx, y:gy });
+        // 7 gleich wahrscheinliche Truhen-Strukturen (je ~14.3 %)
+        if(rStruct < 1/7)       garden(gx, gy);
+        else if(rStruct < 2/7)  windmill(gx, gy);
+        else if(rStruct < 3/7)  donerLaden(gx, gy);
+        else if(rStruct < 4/7)  bogdanTeam(gx, gy);
+        else if(rStruct < 5/7)  tower(gx, gy);
+        else if(rStruct < 6/7)  rankenwald(gx, gy);
+        else                    zantlingLager(gx, gy);
       }
     }
+  }
+
+  // ---- Grün/orange Bäume verteilen (NACH allen Strukturen, damit sie keine berühren) ----
+  // Startbereich in der Mitte frei halten, großzügiger Abstand zum Dorf, kein Wasser,
+  // und harter Ausschluss aller structureSpots (mit Puffer für die Baumkrone).
+  for(let i=0;i<520;i++){
+    let x,y,ok,t=0;
+    do{
+      x=rand(BORDER+40,WORLD.w-BORDER-40); y=rand(BORDER+40,WORLD.h-BORDER-40); ok=true;
+      if(inVillageArea(x,y,110)) ok=false;
+      if(inGraveyard(x,y,20)) ok=false;
+      if(inWater(x,y,25)) ok=false;
+      // Kein Baum in/nahe einer Struktur: Struktur-Radius + 65 (Baumkrone reicht bis 42·s,
+      // bei max Scale 1.4 also ~59 Weltunits horizontal — plus Sicherheitspuffer).
+      for(const sp of structureSpots){
+        if(Math.hypot(x-sp.x, y-sp.y) < sp.r + 65){ ok=false; break; }
+      }
+      if(ok) for(const s of solids){ if(Math.hypot(x-s.x,y-s.y)<90){ok=false;break;} }
+    } while(!ok && ++t<40);
+    if(ok) tree(x,y, rand(.8,1.4));
+  }
+  } // Ende if(!SHOWCASE)
+
+  // SHOWCASE-Modus: feste Seed-Welt — jede Struktur wird genau EINMAL platziert, zufällige
+  // Spawns (Hühner, Gegner, Wohnwagen, zufällige Item-/Truhen-Strukturen) sind deaktiviert.
+  // Beide Reihen stehen RECHTS neben dem Spawn — der Spieler läuft nach Osten und sieht sie.
+  // Reihe 1 (obere, y = SPAWN.y - 200): ALLE 10 Item-Strukturen (klein → groß).
+  // Reihe 2 (untere, y = SPAWN.y + 350): ALLE 5 Truhen-Strukturen (größerer Abstand wegen Bild-Größe).
+  if(SHOWCASE){
+    const startX = SPAWN.x + 180;
+    // Reihe 1: Item-Strukturen — 14 Stück, Abstand 200 px (Max-Struktur-Breite ~181)
+    const itemY = SPAWN.y - 160;
+    const itemAt = i => startX + i * 200;
+    tree               (itemAt(0),  itemY, 1.1, GREEN);
+    redTree            (itemAt(1),  itemY, 1.1);
+    deadTree           (itemAt(2),  itemY, 1.1);
+    berryBush          (itemAt(3),  itemY, 1.1);
+    statue             (itemAt(4),  itemY, 1.1);
+    blackHoleStatue    (itemAt(5),  itemY, 1.1);
+    neutronStarStatue  (itemAt(6),  itemY, 1.1);
+    starStatue         (itemAt(7),  itemY, 1.1);
+    gravasternStatue   (itemAt(8),  itemY, 1.1);
+    waterPlantStructure(itemAt(9),  itemY, 1.1);
+    mushroomRing       (itemAt(10), itemY, 1.1);
+    sunflowerTrio      (itemAt(11), itemY, 1.1);
+    vineArch           (itemAt(12), itemY, 1.1);
+    grosserRankenbaum  (itemAt(13), itemY, 1.1);
+    // Reihe 2: Truhen-Strukturen — 7 Stück. Rankenwald (W=412) am breitesten → 450 px Abstand.
+    const chestY = SPAWN.y + 300;
+    const chestAt = i => startX + i * 450;
+    garden       (chestAt(0), chestY);
+    windmill     (chestAt(1), chestY);
+    donerLaden   (chestAt(2), chestY);
+    bogdanTeam   (chestAt(3), chestY);
+    tower        (chestAt(4), chestY);
+    rankenwald   (chestAt(5), chestY);
+    zantlingLager(chestAt(6), chestY);
   }
 
   // Kristall-Tierchen erzeugen, Kollision + Tiefen-Referenz eintragen
@@ -2409,11 +3524,13 @@
   }
 
   // ---- Spieler ----
-  const player = { x:SPAWN.x, y:SPAWN.y, r:12, speed:200, dir:1, walk:0, moving:false, hp:100, maxHp:100, money:0, arrows:0, cookies:0, chainsawCharge:0,
-                   chickenEggs:0, spiegelei:0, tintenEssenz:0,
-                   hasHelm:false, hasWaldHelm:false, hasWaldHelm2:false, hasMap:false, ghostEggs:1, hasSpiritbox:false, hasGhost:false,
-                   ownsHelm:false, ownsWaldHelm:false, ownsWaldHelm2:false, ownsChainsaw:false, ownsArmbrust:false, armbrustCharge:0, armbrustCd:0,
-                   visitedVillage:false, visitedGraveyard:false, visitedCaravan:false };
+  const player = { x:SPAWN.x, y:SPAWN.y, r:12, speed:200, dir:-1, walk:0, moving:false, hp:100, maxHp:100, money:0, arrows:0, cookies:0, chainsawCharge:0,
+                   chickenEggs:0, spiegelei:0, tintenEssenz:0, darkIron:0,
+                   hasHelm:false, hasWaldHelm:false, hasWaldHelm2:false, hasMap:true, ghostEggs:0, hasSpiritbox:false, hasGhost:false,
+                   ownsHelm:false, ownsWaldHelm:false, ownsWaldHelm2:false, ownsChainsaw:false, ownsArmbrust:false, ownsSchild:false, ownsAnker:false, ownsAxt:false, armbrustCharge:0, armbrustCd:0, schildCd:0, ankerCd:0, ankerCharge:0, axtCd:0, poisonStacks:[],
+                   wood:0, normalSaplings:0, graveSaplings:0, equippedSapling:null,
+                   visitedVillage:false, visitedGraveyard:false, visitedCaravan:false,
+                   knowsClock:false, knowsWaldtierchen:false, knowsGraveyard:false };
   // Kettensägen-Combo: 4 Klicks in Folge → Kreisschwung
   const chainsawCombo = { count:0, lastClick:0 };
   const CHAINSAW_COMBO_WINDOW = 0.8;
@@ -2432,14 +3549,28 @@
   function updateMoney(){ moneyEl.textContent = player.money; }
   updateHealth(); updateMoney();
   const pg = el("g", {}, treeLayer);   // liegt in der Baum-Ebene → Tiefensortierung
-  el("ellipse", { cx:0, cy:18, rx:14, ry:5, fill:"#000", opacity:.25 }, pg);
   const pBody = el("g", {}, pg);
-  // Viereck-Körper
-  el("rect", { x:-15, y:-15, width:30, height:30, rx:6, fill:"#3a6fe0" }, pBody);
-  // Gesicht "I I"
-  el("text", { x:0, y:0, "text-anchor":"middle", "dominant-baseline":"central",
-               "font-family":"monospace", "font-size":16, "font-weight":"bold",
-               fill:"#fff" }, pBody).textContent = "I I";
+  // Player-Skin: blaues abgerundetes Quadrat mit zwei Augen — nachgezeichnet als SVG.
+  // Zwei Augen-Varianten (L/R) unterscheiden sich nur im Highlight-Bogen auf der Iris,
+  // der jeweils in die Blickrichtung zeigt.
+  el("rect", { x:-15, y:-15, width:30, height:30, rx:4.5, fill:"#1e12e0" }, pBody);
+  const playerSkinL = el("g", {}, pBody);            // links schauend
+  const playerSkinR = el("g", { style:"display:none" }, pBody);   // rechts schauend
+  // Helper: ein Auge zeichnen (Schwarz-Iris + weiße Pupille + weißer Highlight-Bogen)
+  const drawEye = (parent, cx, hLeftward) => {
+    const g = el("g", { transform:`translate(${cx} -2)` }, parent);
+    el("circle", { cx:0, cy:0, r:4.4, fill:"#050505" }, g);         // Iris
+    el("circle", { cx:0, cy:1.2, r:1.3, fill:"#fff" }, g);          // Pupille
+    // Highlight-Bogen: bei L links vom Zentrum, bei R rechts vom Zentrum (jeweils Richtung Blick)
+    const d = hLeftward
+      ? "M -0.8 -2.6 Q -2.4 -1.6 -2.5 0.4"           // Bogen links-oben (schaut links)
+      : "M 0.8 -2.6 Q 2.4 -1.6 2.5 0.4";              // Bogen rechts-oben (schaut rechts)
+    el("path", { d, stroke:"#fff", "stroke-width":0.9, fill:"none", "stroke-linecap":"round" }, g);
+  };
+  drawEye(playerSkinL, -6.5, false);
+  drawEye(playerSkinL,  6.5, false);
+  drawEye(playerSkinR, -6.5, true);
+  drawEye(playerSkinR,  6.5, true);
   // Helm (nach Kauf sichtbar) — braun wie Leder mit grünem Streifen
   const helmet=el("g",{ style:"display:none" }, pBody);
   el("rect",{ x:-15,y:-15,width:30,height:12,rx:6, fill:"#7a4a25", stroke:"#5c3618","stroke-width":1.5 }, helmet);
@@ -2520,8 +3651,59 @@
   const armbrustCdBar = el("g", { transform:"translate(0 -42)", style:"display:none" }, pg);
   el("rect", { x:-16, y:-4, width:32, height:7, rx:2.5, fill:"#000", opacity:.65 }, armbrustCdBar);
   const armbrustCdBarFill = el("rect", { x:-14.5, y:-2.5, width:0, height:4, rx:1.5, fill:"#b8b8bc" }, armbrustCdBar);
+
+  // Schild-Angriffs-Sprite: nur während des schild_swing-Angriffs sichtbar.
+  // Das PNG ist Portrait (Stachel zeigt in +X = rechts); der Stachel-Fuß sitzt bei fraction (0.465, 0.502).
+  // Mit x=-12, y=-28, w=24, h=55 → Stachel-Fuß fast am Ursprung, Spitze bei ~(12,0).
+  // Der Render-Loop setzt eine kombinierte `rotate(aim) translate(fwd 0)` Transform → dadurch entsteht die Stoß-Animation.
+  const schildHeld = el("g", { style:"display:none" }, pg);
+  el("image", {
+    href: "Fertige Bilder/Schild_mit_Stachel_Angriff_nobg.png",
+    x: -12, y: -28, width: 24, height: 55,
+    preserveAspectRatio: "xMidYMid meet"
+  }, schildHeld);
+  // Schild-Abklingbalken (grau, wie bei der Armbrust, 3 s CD)
+  const schildCdBar = el("g", { transform:"translate(0 -42)", style:"display:none" }, pg);
+  el("rect", { x:-16, y:-4, width:32, height:7, rx:2.5, fill:"#000", opacity:.65 }, schildCdBar);
+  const schildCdBarFill = el("rect", { x:-14.5, y:-2.5, width:0, height:4, rx:1.5, fill:"#b8b8bc" }, schildCdBar);
+
+  // Anker-Sprite: PNG-Bild, wird per rotate(90) innen ausgerichtet, sodass die Krone (Bild-Oben)
+  // nach +X (Angriffsrichtung) zeigt. Bild ist 552×668 — bei width:22, height:26.6 passt.
+  // Ursprung im Bild liegt beim Griff (unten im Original → nach Rotation links vom Spieler).
+  const ankerHeld = el("g", { style:"display:none" }, pg);
+  {
+    const ankerInner = el("g", { transform:"rotate(90)" }, ankerHeld);
+    el("image", {
+      href: "Fertige Bilder/Anker_nobg.png",
+      x: -11, y: -24, width: 22, height: 30,
+      preserveAspectRatio: "xMidYMid meet"
+    }, ankerInner);
+  }
+  pg.insertBefore(ankerHeld, pBody);   // hinter den Spielerkörper (wie swordBack)
+  // Anker-Abklingbalken (grau, 1 s CD)
+  const ankerCdBar = el("g", { transform:"translate(0 -42)", style:"display:none" }, pg);
+  el("rect", { x:-16, y:-4, width:32, height:7, rx:2.5, fill:"#000", opacity:.65 }, ankerCdBar);
+  const ankerCdBarFill = el("rect", { x:-14.5, y:-2.5, width:0, height:4, rx:1.5, fill:"#b8b8bc" }, ankerCdBar);
+  // Anker-Ladebalken (rot, füllt sich pro Treffer +20 % → 100 % = Kreisschwung freigeschaltet)
+  const ankerBar = el("g", { transform:"translate(0 -34)", style:"display:none" }, pg);
+  el("rect", { x:-16, y:-4, width:32, height:7, rx:2.5, fill:"#000", opacity:.65 }, ankerBar);
+  const ankerBarFill = el("rect", { x:-14.5, y:-2.5, width:0, height:4, rx:1.5, fill:"#e04a2a" }, ankerBar);
+  // Axt-Sprite: PNG-Bild, per rotate(90) so ausgerichtet, dass der Kopf (Bild-Oben) nach +X zeigt.
+  // Bild ist 157×448 — bei width:22, height:32 passt gut.
+  const axtHeld = el("g", { style:"display:none" }, pg);
+  {
+    const axtInner = el("g", { transform:"rotate(90)" }, axtHeld);
+    el("image", {
+      href: "Fertige Bilder/Axt_nobg.png",
+      x: -11, y: -22, width: 22, height: 32,
+      preserveAspectRatio: "xMidYMid meet"
+    }, axtInner);
+  }
+  pg.insertBefore(axtHeld, pBody);   // hinter den Spielerkörper
   // Blauer Schweif für den Kreisschwung (Path-Arc, nur beim spin sichtbar)
   const chainsawTrail = el("path", { fill:"none", stroke:"#4fa8ff","stroke-width":6,"stroke-linecap":"round", opacity:.75, style:"display:none" }, pg);
+  // Roter Schweif für den Anker-Kreisschwung (Path-Arc, nur beim anker_spin sichtbar)
+  const ankerTrail = el("path", { fill:"none", stroke:"#e04a2a","stroke-width":7,"stroke-linecap":"round", opacity:.85, style:"display:none" }, pg);
 
   // ---- Schwert (weiß wie Eisen), nur beim Angriff sichtbar ----
   function drawSword(g){
@@ -2587,11 +3769,64 @@
   // Ring-Puls beim Phasen-Übergang
   const bowFlash = el("circle", { cx:26, cy:0, r:0, fill:"none", stroke:"#ffd86b","stroke-width":3, visibility:"hidden" }, bowVisual);
 
-  // Spieler je nach y vor/hinter die Bäume einsortieren
+  // Tiefensortierung. Strukturen folgen der normalen baseY-Regel → Spieler kann korrekt
+  // hinter Bäumen/Steinen verschwinden. Bei den meisten Item-Strukturen liegt das braune
+  // Oval auf dem Base-Image (niedrige baseY) → sowieso hinter dem Spieler. Items selbst
+  // gehen nah → hinter den Spieler, sonst ans Ende (immer sichtbar über allen Strukturen).
+  // Elevated-Items (Ast-Oval) bleiben immer ganz vorn.
   function depthSort(){
+    const playerFeet = player.y + 18;
     let ref = null;
-    for(const t of treeNodes){ if(t.baseY > player.y){ ref = t.node; break; } }
+    for(const t of treeNodes){
+      if(t.groundItem || t.elevated) continue;
+      if(t.baseY > playerFeet){ ref = t.node; break; }
+    }
     if(ref) treeLayer.insertBefore(pg, ref); else treeLayer.appendChild(pg);
+    // Mobs (Gegner + Hühner): dieselbe Vorne/Hinter-Logik wie der Spieler.
+    // Fuß-Y (Bodenlinie) vs. treeNode.baseY entscheidet, ob der Mob vor oder hinter
+    // einer Struktur landet. Damit gilt z. B. beim Zantling-Lager: Mob über der
+    // Flaggen-Hitbox (baseY py(550)-17) → hinter der Struktur, darunter → davor.
+    for(const e of enemies){
+      const feet = e.y + (e.r || 12);
+      let mref = null;
+      for(const t of treeNodes){
+        if(t.groundItem || t.elevated) continue;
+        if(t.baseY > feet){ mref = t.node; break; }
+      }
+      if(mref) treeLayer.insertBefore(e.g, mref); else treeLayer.appendChild(e.g);
+    }
+    for(const c of chickens){
+      const feet = c.y + 8;
+      let mref = null;
+      for(const t of treeNodes){
+        if(t.groundItem || t.elevated) continue;
+        if(t.baseY > feet){ mref = t.node; break; }
+      }
+      if(mref) treeLayer.insertBefore(c.g, mref); else treeLayer.appendChild(c.g);
+    }
+    for(const r of rabbits){
+      const feet = r.y + 8;
+      let mref = null;
+      for(const t of treeNodes){
+        if(t.groundItem || t.elevated) continue;
+        if(t.baseY > feet){ mref = t.node; break; }
+      }
+      if(mref) treeLayer.insertBefore(r.g, mref); else treeLayer.appendChild(r.g);
+    }
+    for(const t of treeNodes){
+      if(!t.groundItem) continue;
+      if(t.itemX === undefined){
+        const m = (t.node.getAttribute('transform') || '').match(/translate\(([-\d.]+)[\s,]+([-\d.]+)/);
+        t.itemX = m ? parseFloat(m[1]) : 0;
+        t.itemY = m ? parseFloat(m[2]) : 0;
+      }
+      const near = Math.hypot(t.itemX - player.x, t.itemY - player.y) < 40;
+      if(near || t.alwaysBehind) treeLayer.insertBefore(t.node, pg);
+      else treeLayer.appendChild(t.node);
+    }
+    for(const t of treeNodes){
+      if(t.elevated) treeLayer.appendChild(t.node);
+    }
   }
 
   // ---- Zantlinge (Nacht-Gegner) ----
@@ -2600,6 +3835,10 @@
   const enemies = [];
   const chickens = [];                          // Passive Tag-Kreaturen (max MAX_CHICKENS)
   const MAX_CHICKENS = 8;
+  const rabbits = [];                           // Kaninchen: fliehen vor dem Spieler, kein Drop
+  const MAX_RABBITS = 6;
+  // Struktur-Enemies (z. B. zantling2 beim Zantling-Lager) jetzt fest platzieren.
+  for(const s of structureEnemySpawns) spawnEnemy(s.type, s.x, s.y);
   let chickenSpawnTimer = 0;
   const projLayer = el("g", {}, world);        // Tintengeist-Projektile (über allem)
   const projectiles = [];
@@ -2698,15 +3937,44 @@
     el("circle",{ cx:0,cy:0,r:3.5, fill:"#8a4fb0" }, g);
     projectiles.push({ x:e.x, y:e.y, vx:dx/d*spd, vy:dy/d*spd, life:2.2, g });
   }
-  function spawnEnemy(type){
-    let x, y, tries=0;
-    do{
-      const a=Math.random()*Math.PI*2, dist=rand(360,520);   // knapp außerhalb des Sichtfelds
-      x=clamp(player.x+Math.cos(a)*dist, BORDER+20, WORLD.w-BORDER-20);
-      y=clamp(player.y+Math.sin(a)*dist, BORDER+20, WORLD.h-BORDER-20);
-    } while(inVillageArea(x,y) && ++tries<10);
-    if(inVillageArea(x,y)) return;                            // kein Spawn im Dorf
-    const g=el("g", { transform:`translate(${x} ${y})` }, enemyLayer);
+  // Zantling Lv. 2: 3 Giftschüsse gefächert zum Spieler (Muster wie Kettensägen-Wurfsterne).
+  // Jeder Treffer legt einen Gift-Stack (5 s, 3 DMG/s = 15 DMG total). Stacks addieren sich.
+  function shootZantlingPoison(e){
+    const dx = player.x - e.x, dy = player.y - e.y;
+    const centerAngle = Math.atan2(dy, dx);
+    const spreadDeg = 24;                                   // 24° insgesamt (−12° bis +12°)
+    for(let i = 0; i < 3; i++){
+      const off = (i - 1) * (spreadDeg / 2) * Math.PI / 180;
+      const ang = centerAngle + off;
+      const spd = 360;
+      const g = el("g", { transform:`translate(${e.x.toFixed(1)} ${e.y.toFixed(1)})` }, projLayer);
+      // Giftschuss: leuchtend-grüne Kugel mit Halo — Radien um 25 % geschrumpft.
+      el("circle", { cx:0, cy:0, r:8.25, fill:"#7ad06a", opacity:.35 }, g);   // Halo
+      el("circle", { cx:0, cy:0, r:5.25, fill:"#2a5a30" }, g);                // Rand
+      el("circle", { cx:0, cy:0, r:3.4, fill:"#8fe07a" }, g);                 // Kern
+      el("circle", { cx:-1.2, cy:-1.2, r:1.2, fill:"#e6ffd6", opacity:.95 }, g); // Highlight
+      projectiles.push({
+        x:e.x, y:e.y,
+        vx:Math.cos(ang)*spd, vy:Math.sin(ang)*spd,
+        life:2.5, g, isPoison:true
+      });
+    }
+  }
+  function spawnEnemy(type, forcedX, forcedY){
+    let x, y;
+    if(forcedX !== undefined){
+      // Fest positionierter Spawn (z. B. bei Struktur-Erzeugung).
+      x = forcedX; y = forcedY;
+    } else {
+      let tries=0;
+      do{
+        const a=Math.random()*Math.PI*2, dist=rand(360,520);   // knapp außerhalb des Sichtfelds
+        x=clamp(player.x+Math.cos(a)*dist, BORDER+20, WORLD.w-BORDER-20);
+        y=clamp(player.y+Math.sin(a)*dist, BORDER+20, WORLD.h-BORDER-20);
+      } while(inVillageArea(x,y) && ++tries<10);
+      if(inVillageArea(x,y)) return;                            // kein Spawn im Dorf
+    }
+    const g=el("g", { transform:`translate(${x} ${y})` }, treeLayer);
     const e={ x, y, type, g, biteCd:0, phase:rand(0,6.28), burning:false };
     if(type==="zombie"){
       e.hp=e.maxHp=60; e.dmg=15; e.speed=70; e.r=12;
@@ -2769,6 +4037,34 @@
       el("circle",{ cx:0,cy:0,r:7, fill:"#eef1f6" }, g);                                                       // Auge
       e.pupil=el("circle",{ cx:0,cy:0,r:3.4, fill:"#12121a" }, g);
       e.burn=el("ellipse",{ cx:0,cy:0,rx:17,ry:18, fill:"#ff7a2a", opacity:0 }, g);   // Brand-Glut
+    } else if(type==="zantling2"){
+      // Zantling Lv. 2 — dunkelgrün, 2 Hörner, 100 HP, 15 DMG, feuert bei der Landung 3 Giftschüsse.
+      // Aktivität wird jeden Frame anhand der Sichtbarkeit im Kamera-Ausschnitt neu bestimmt.
+      e.hp=e.maxHp=100; e.dmg=15; e.speed=105; e.r=12;
+      e.jumpCd = rand(2, 4);   // erster Sprung nach 2..4 s
+      e.jumping = false;
+      e.jumpTime = 0;
+      e.jumpDur = 0.45;
+      e.crouching = false;     // Wind-up (Anlauf) vor dem Sprung
+      e.crouchTime = 0;
+      e.crouchDur = 0.18;
+      e.jumpArcY = 0;          // vertikaler Bogen-Offset während des Sprungs (nur visuell)
+      e.active = false;        // wird jeden Frame per Sichtbarkeit gesetzt
+      // Beine (dunkleres Grün)
+      e.legL=el("line",{ x1:-5,y1:9,x2:-6,y2:42, stroke:"#1a3820","stroke-width":2.4,"stroke-linecap":"round" }, g);
+      e.legR=el("line",{ x1:5, y1:9,x2:6, y2:42, stroke:"#1a3820","stroke-width":2.4,"stroke-linecap":"round" }, g);
+      // Körper (dunkelgrün)
+      el("circle",{ cx:0,cy:0,r:11, fill:"#2a5a30" }, g);
+      el("circle",{ cx:0,cy:0,r:11, fill:"none", stroke:"#1a3820","stroke-width":1.8 }, g);
+      // Zwei Hörner am Kopf — schlicht gerade nach oben-außen (KEINE Dämonhörner)
+      el("polygon",{ points:"-7,-8 -4.5,-9 -6,-16", fill:"#1a3820", stroke:"#0a1810","stroke-width":.5 }, g);
+      el("polygon",{ points:"7,-8 4.5,-9 6,-16",    fill:"#1a3820", stroke:"#0a1810","stroke-width":.5 }, g);
+      // Augen (rot-glimmend, aggressiver)
+      el("circle",{ cx:-3.8,cy:-2,r:2, fill:"#ff2020" }, g);
+      el("circle",{ cx:3.8, cy:-2,r:2, fill:"#ff2020" }, g);
+      // Zähne
+      el("path",{ d:"M -6 6 Q -11 2 -7.5 10 Q -6.5 9 -5 8 Z", fill:"#f2ede0", stroke:"#cfc7ac","stroke-width":.5 }, g);
+      el("path",{ d:"M 6 6 Q 11 2 7.5 10 Q 6.5 9 5 8 Z",       fill:"#f2ede0", stroke:"#cfc7ac","stroke-width":.5 }, g);
     } else {  // zantling
       e.hp=e.maxHp=25; e.dmg=10; e.speed=95; e.r=10;
       e.legL=el("line",{ x1:-4,y1:7,x2:-5,y2:38, stroke:"#3f2560","stroke-width":2,"stroke-linecap":"round" }, g);
@@ -2800,7 +4096,7 @@
       } while((inVillageArea(x,y) || inGraveyard(x,y)) && ++tries<20);
       if(inVillageArea(x,y) || inGraveyard(x,y)) return;
     }
-    const g = el("g", { transform:`translate(${x} ${y})` }, enemyLayer);
+    const g = el("g", { transform:`translate(${x} ${y})` }, treeLayer);
     // Zwei PNG-Frames für Lauf-Animation (Huhn1 = Beine parallel, Huhn2 = Beine gespreizt)
     // Sprite so platziert, dass Fußsohlen bei y=0 (Bodenlinie) sitzen
     const img1 = el("image", {
@@ -2930,6 +4226,132 @@
     }
   }
 
+  // ---- Kaninchen: passive Tag-Kreaturen, fliehen vor dem Spieler, kein Drop ----
+  // Kleiner brauner Hase, Seitenansicht, mirrored via scale(-1,1) beim Laufen nach rechts.
+  function spawnRabbit(x, y){
+    if(x === undefined){
+      let tries = 0;
+      do{
+        const a = Math.random()*Math.PI*2, dist = rand(520, 720);
+        x = clamp(player.x + Math.cos(a)*dist, BORDER+20, WORLD.w-BORDER-20);
+        y = clamp(player.y + Math.sin(a)*dist, BORDER+20, WORLD.h-BORDER-20);
+      } while((inVillageArea(x,y) || inGraveyard(x,y) || inWater(x,y)) && ++tries<20);
+      if(inVillageArea(x,y) || inGraveyard(x,y) || inWater(x,y)) return;
+    }
+    const g = el("g", { transform:`translate(${x} ${y})` }, treeLayer);
+    // Innere Gruppe, kann gespiegelt werden (Blickrichtung)
+    const body = el("g", {}, g);
+    // Schatten
+    el("ellipse", { cx:0, cy:8, rx:10, ry:2.5, fill:"#000", opacity:.32 }, body);
+    // Hinterbeine (etwas höher beim Laufen)
+    const legB = el("ellipse", { cx:5, cy:6, rx:3, ry:2, fill:"#8b6f52", stroke:"#4a3520","stroke-width":.5 }, body);
+    // Rumpf (breit-oval)
+    el("ellipse", { cx:0, cy:-1, rx:9, ry:6.5, fill:"#a68870", stroke:"#5c4030","stroke-width":.9 }, body);
+    // Vorderbeine
+    const legF = el("ellipse", { cx:-5, cy:6, rx:2.2, ry:1.8, fill:"#8b6f52", stroke:"#4a3520","stroke-width":.5 }, body);
+    // Weiße Schwanzkugel
+    el("circle", { cx:8, cy:-2, r:2.5, fill:"#f5efe2", stroke:"#a68870","stroke-width":.5 }, body);
+    // Kopf
+    el("circle", { cx:-7, cy:-3, r:5, fill:"#a68870", stroke:"#5c4030","stroke-width":.9 }, body);
+    // Lange Ohren
+    el("ellipse", { cx:-9, cy:-11, rx:1.6, ry:5, fill:"#a68870", stroke:"#5c4030","stroke-width":.6 }, body);
+    el("ellipse", { cx:-6, cy:-11.5, rx:1.6, ry:5.2, fill:"#a68870", stroke:"#5c4030","stroke-width":.6 }, body);
+    // Innenohren (rosa)
+    el("ellipse", { cx:-9, cy:-11, rx:.7, ry:3.2, fill:"#e8a8b0" }, body);
+    el("ellipse", { cx:-6, cy:-11.5, rx:.7, ry:3.4, fill:"#e8a8b0" }, body);
+    // Auge + Nase
+    el("circle", { cx:-9, cy:-4, r:.9, fill:"#1a0f08" }, body);
+    el("circle", { cx:-11.5, cy:-2.5, r:.6, fill:"#5c2020" }, body);
+    const r = {
+      x, y, type:"rabbit", g, body, legF, legB,
+      hp: 30, maxHp: 30, r: 8,
+      dir: -1,                                // -1 = schaut links (Sprite-Default), +1 = rechts
+      targetX: x, targetY: y,
+      pauseTime: rand(0, 1.5),
+      speed: 70,                              // langsam schlendernd
+      fleeSpeed: 220,                         // hasenhaft schnell auf der Flucht
+      fleeing: false,
+      walk: 0,
+    };
+    // HP-Bar (nur sichtbar wenn beschädigt) — analog Hühnern.
+    r.hpBar = el("g", { transform:"translate(0 -22)", style:"display:none" }, g);
+    el("rect", { x:-13, y:-2, width:26, height:4, rx:1.2, fill:"#000", opacity:.7 }, r.hpBar);
+    r.hpBarFill = el("rect", { x:-12, y:-1, width:24, height:2, rx:.8, fill:"#e04040" }, r.hpBar);
+    rabbits.push(r);
+  }
+  function pickRabbitTarget(r){
+    for(let t=0; t<10; t++){
+      const a = Math.random() * Math.PI * 2;
+      const dist = rand(120, 260);
+      const tx = clamp(r.x + Math.cos(a)*dist, BORDER+20, WORLD.w-BORDER-20);
+      const ty = clamp(r.y + Math.sin(a)*dist, BORDER+20, WORLD.h-BORDER-20);
+      if(!inVillageArea(tx, ty) && !inGraveyard(tx, ty) && !inWater(tx, ty)){
+        r.targetX = tx; r.targetY = ty;
+        return;
+      }
+    }
+    r.targetX = r.x; r.targetY = r.y;
+  }
+  function updateRabbits(dt){
+    for(const r of rabbits){
+      // Fluchtverhalten: Spieler in < 160 Weltunits → sofort in Gegenrichtung fliehen.
+      const pdx = r.x - player.x, pdy = r.y - player.y;
+      const pd  = Math.hypot(pdx, pdy) || 1;
+      const nearPlayer = pd < 160;
+      if(nearPlayer){
+        // Ziel weit weg vom Spieler setzen — jedes Frame nachjustiert, damit sie nicht auf ihn zu laufen.
+        r.fleeing = true;
+        r.pauseTime = 0;
+        const fleeDist = 260;
+        r.targetX = clamp(r.x + pdx/pd * fleeDist, BORDER+20, WORLD.w-BORDER-20);
+        r.targetY = clamp(r.y + pdy/pd * fleeDist, BORDER+20, WORLD.h-BORDER-20);
+      }
+      if(r.pauseTime > 0){
+        r.pauseTime -= dt;
+        if(r.pauseTime <= 0) pickRabbitTarget(r);
+      } else {
+        const dx = r.targetX - r.x, dy = r.targetY - r.y;
+        const d = Math.hypot(dx, dy);
+        if(d < 3){
+          r.pauseTime = rand(1, 3);
+          r.fleeing = false;
+        } else {
+          const spd = r.fleeing ? r.fleeSpeed : r.speed;
+          const step = Math.min(spd * dt, d);
+          const nx = r.x + dx/d * step;
+          const ny = r.y + dy/d * step;
+          if(inVillageArea(nx, ny) || inGraveyard(nx, ny) || inWater(nx, ny)){
+            pickRabbitTarget(r);
+            continue;
+          }
+          const rr = resolve(nx, ny, r.r);
+          if(rr.nx !== nx || rr.ny !== ny) pickRabbitTarget(r);
+          r.x = clamp(rr.nx, BORDER+10, WORLD.w-BORDER-10);
+          r.y = clamp(rr.ny, BORDER+10, WORLD.h-BORDER-10);
+          // Blickrichtung an Bewegung anpassen
+          if(Math.abs(dx) > 0.5) r.dir = dx < 0 ? -1 : 1;
+          // Lauf-Wippen: Beine leicht anheben, wenn in Bewegung
+          r.walk += dt;
+          const wob = Math.sin(r.walk * (r.fleeing ? 30 : 12)) * (r.fleeing ? 2.2 : 1.2);
+          r.legF.setAttribute("cy", (6 - Math.abs(wob)).toFixed(1));
+          r.legB.setAttribute("cy", (6 - Math.abs(-wob)).toFixed(1));
+        }
+      }
+      // Sprite positionieren (mit Spiegelung wenn Blickrichtung rechts)
+      const scaleX = r.dir === 1 ? -1 : 1;
+      r.g.setAttribute("transform", `translate(${r.x.toFixed(1)} ${r.y.toFixed(1)})`);
+      r.body.setAttribute("transform", `scale(${scaleX} 1)`);
+      // HP-Bar aktualisieren (nur sichtbar wenn beschädigt)
+      const dmg = r.hp < r.maxHp;
+      r.hpBar.style.display = dmg ? "" : "none";
+      if(dmg) r.hpBarFill.setAttribute("width", (24 * Math.max(0, r.hp/r.maxHp)).toFixed(1));
+    }
+    // Tote Kaninchen entfernen (kein Drop)
+    for(let i=rabbits.length-1; i>=0; i--){
+      if(rabbits[i].hp <= 0){ rabbits[i].g.remove(); rabbits.splice(i,1); }
+    }
+  }
+
   // ---- Tod & Wiederbelebung ----
   let dead=false;
   const deathScreen=document.getElementById("deathScreen");
@@ -2984,6 +4406,7 @@
   function respawn(){
     dead=false; attack=null;
     player.hp=player.maxHp; updateHealth();
+    player.poisonStacks.length = 0;
     player.x=SPAWN.x; player.y=SPAWN.y;      // zurück zum Spawn
     clearEnemies(); spawnTimer=2;
     deathScreen.style.display="none";
@@ -3088,8 +4511,135 @@
   let sellShopItems = [];
   sellShopBox.querySelector("#sellShopCloseBtn").addEventListener("click", () => closeSellShop());
   sellShopSellBtn.addEventListener("click", sellSelectedSellShopItems);
+
+  // ---- Trader-UI (Overlay) — 1 Anforderung + 3 Angebote als Karten ----
+  const traderUI = document.createElement("div");
+  traderUI.style.cssText = "position:fixed; inset:0; background:rgba(0,0,0,.78); display:none; align-items:center; justify-content:center; z-index:26; font-family:'Segoe UI',sans-serif;";
+  const traderBox = document.createElement("div");
+  traderBox.style.cssText = "background:linear-gradient(180deg,#1a1a3a,#0a0a20); border:4px solid #4a4aa0; border-radius:16px; padding:28px 36px; width:760px; color:#e0e4ff; box-shadow:0 12px 48px rgba(0,0,0,.8);";
+  traderBox.innerHTML = `
+    <div style="text-align:center; font-size:22px; font-weight:800; margin-bottom:6px; letter-spacing:.5px; color:#7fe0ff;">Spezial-Händler</div>
+    <div id="traderReq" style="text-align:center; font-size:15px; opacity:.85; margin-bottom:18px;"></div>
+    <div id="traderOffers" style="display:grid; grid-template-columns:repeat(3, 1fr); gap:14px;"></div>
+    <div id="traderMsg" style="text-align:center; min-height:22px; margin-top:14px; color:#ffd86b; font-size:13px; font-weight:bold;"></div>
+    <div style="text-align:center; margin-top:12px;">
+      <button id="traderCloseBtn" style="padding:10px 28px; background:#2a2a5a; color:#fff; border:2px solid #4a4aa0; border-radius:6px; font-weight:bold; cursor:pointer; font-size:14px;">Schließen (Esc)</button>
+    </div>
+  `;
+  traderUI.appendChild(traderBox);
+  document.body.appendChild(traderUI);
+  const traderReqEl    = traderBox.querySelector("#traderReq");
+  const traderOffersEl = traderBox.querySelector("#traderOffers");
+  const traderMsgEl    = traderBox.querySelector("#traderMsg");
+  traderBox.querySelector("#traderCloseBtn").addEventListener("click", () => closeTrader());
+
+  // Angebot-Definitionen: Icon + Titel + Bedingung (wählbar?) + Wirkung
+  function getTraderOfferPool(){
+    return [
+      { key:"schild",         icon:"🛡️", title:"Schild mit Stachel",
+        available: () => !player.ownsSchild,
+        apply: () => pickupSchild() },
+      { key:"anker",          icon:"⚓",  title:"Anker",
+        available: () => !player.ownsAnker,
+        apply: () => pickupAnker() },
+      { key:"chainsaw",       icon:"⚙️", title:"Kettensäge",
+        available: () => !player.ownsChainsaw,
+        apply: () => pickupChainsaw() },
+      { key:"locClock",       icon:"🕐", title:"Lokation der Uhr",
+        available: () => !hasClock && !player.knowsClock,
+        apply: () => { player.knowsClock = true; } },
+      { key:"locWaldtierchen", icon:"🐾", title:"Lokation der Waldtierchen",
+        available: () => !player.visitedCaravan && !player.knowsWaldtierchen,
+        apply: () => { player.knowsWaldtierchen = true; } },
+      { key:"locGraveyard",   icon:"⚰️", title:"Lokation des Friedhofs",
+        available: () => !player.visitedGraveyard && !player.knowsGraveyard,
+        apply: () => { player.knowsGraveyard = true; } },
+    ];
+  }
+  // 3 Angebote zufällig aus dem verfügbaren Pool wählen (ohne Duplikate).
+  function pickTraderOffers(){
+    const pool = getTraderOfferPool().filter(o => o.available());
+    // Shuffle
+    for(let i = pool.length - 1; i > 0; i--){
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    return pool.slice(0, 3);
+  }
+  function openTrader(){
+    if(inTrader) return;
+    // Bestimme welcher Trade dran ist
+    let need, needName, needIcon;
+    if(!traderState.tradedTinten){
+      need = "tintenEssenz"; needName = "Tinten-Essenz"; needIcon = "🖋️";
+    } else if(!traderState.tradedIron){
+      need = "darkIron"; needName = "Dunkles Eisen"; needIcon = "⛓️";
+    } else {
+      return;   // beide Trades dieser Runde erledigt
+    }
+    const have = need === "tintenEssenz" ? player.tintenEssenz : player.darkIron;
+    if(have <= 0){
+      // Kurzer Hinweis unten
+      const h = document.getElementById("hint");
+      h.textContent = `Der Händler will 1× ${needIcon} ${needName} für ein Angebot.`;
+      h.style.opacity = "1"; setTimeout(() => h.style.opacity = "0", 3000);
+      return;
+    }
+    traderState.currentOffers = pickTraderOffers();
+    if(traderState.currentOffers.length === 0){
+      const h = document.getElementById("hint");
+      h.textContent = "Der Händler hat momentan nichts anzubieten.";
+      h.style.opacity = "1"; setTimeout(() => h.style.opacity = "0", 3000);
+      return;
+    }
+    inTrader = true;
+    traderReqEl.innerHTML = `Gib mir <b>1× ${needIcon} ${needName}</b> und wähle eines dieser drei Angebote:`;
+    traderMsgEl.textContent = "";
+    renderTraderOffers(need);
+    traderUI.style.display = "flex";
+  }
+  function closeTrader(){
+    inTrader = false;
+    traderState.currentOffers = null;
+    traderUI.style.display = "none";
+  }
+  function renderTraderOffers(need){
+    traderOffersEl.innerHTML = "";
+    for(const offer of traderState.currentOffers){
+      const card = document.createElement("div");
+      card.style.cssText = "background:#141435; border:2px solid #4a4aa0; border-radius:10px; padding:16px 10px; text-align:center; cursor:pointer; transition:background .12s,border-color .12s;";
+      card.innerHTML = `<div style="font-size:38px; margin-bottom:6px;">${offer.icon}</div>
+                        <div style="font-size:14px; font-weight:700; color:#e0e4ff;">${offer.title}</div>`;
+      card.addEventListener("mouseenter", () => { card.style.background = "#1e1e4a"; card.style.borderColor = "#7fe0ff"; });
+      card.addEventListener("mouseleave", () => { card.style.background = "#141435"; card.style.borderColor = "#4a4aa0"; });
+      card.addEventListener("click", () => {
+        // Item wegnehmen
+        if(need === "tintenEssenz") player.tintenEssenz--;
+        else                        player.darkIron--;
+        // Angebot ausführen
+        offer.apply();
+        // Trade-Status setzen
+        if(need === "tintenEssenz") traderState.tradedTinten = true;
+        else                        traderState.tradedIron   = true;
+        traderMsgEl.textContent = `✔️ ${offer.title} erhalten!`;
+        // Nach kurzer Anzeige entweder nächsten Trade zeigen oder schließen
+        setTimeout(() => {
+          if(!traderState.tradedIron){
+            // Nächster Trade: erneut öffnen
+            closeTrader();
+            openTrader();
+          } else {
+            // Beide erledigt — Händler verschwindet bis zum nächsten Tag 3n
+            closeTrader();
+            traderG.style.display = "none";
+          }
+        }, 900);
+      });
+      traderOffersEl.appendChild(card);
+    }
+  }
   // Verkaufs-Preise pro Item-Key (leicht erweiterbar für neue verkäufliche Items)
-  const SELL_PRICES = { ghostEgg: 15, chickenEgg: 2, spiegelei: 7, tintenEssenz: 5 };
+  const SELL_PRICES = { ghostEgg: 15, chickenEgg: 2, spiegelei: 7, tintenEssenz: 5, darkIron: 5 };
   // Item-Icons (SVG) — kompakt für die Grid-Slots
   const SELL_ICONS = {
     ghostEgg: `<svg width="42" height="42" viewBox="-22 -22 44 44">
@@ -3131,9 +4681,17 @@
       <circle cx="0" cy="0" r="10" fill="#c9a877" stroke="#8b6a3a" stroke-width="1.4"/>
       <circle cx="-4" cy="-3" r="1.6" fill="#5c3a20"/><circle cx="3" cy="-3" r="1.6" fill="#5c3a20"/>
       <circle cx="1" cy="4" r="1.6" fill="#5c3a20"/><circle cx="-3" cy="4" r="1.2" fill="#5c3a20"/>
+    </svg>`,
+    darkIron: `<svg width="42" height="42" viewBox="-14 -14 28 28">
+      <ellipse cx="0" cy="11" rx="8" ry="2.2" fill="#000" opacity=".4"/>
+      <polygon points="-8,-3 -5,-9 2,-10 8,-6 9,1 6,8 -2,9 -8,4"
+               fill="#2a2f38" stroke="#0e1116" stroke-width="1"/>
+      <polyline points="-5,-9 -2,-2 6,-6" fill="none" stroke="#4a5260" stroke-width=".9" opacity=".7"/>
+      <polyline points="-2,-2 -6,4 -2,8" fill="none" stroke="#4a5260" stroke-width=".9" opacity=".7"/>
+      <path d="M -4 -6 Q 0 -3 3 -8" fill="none" stroke="#8a92a0" stroke-width="1.1" opacity=".85" stroke-linecap="round"/>
     </svg>`
   };
-  const SELL_NAMES = { ghostEgg:"Geister-Ei", chickenEgg:"Hühner-Ei", spiegelei:"Spiegelei", tintenEssenz:"Tinten-Essenz", cookie:"Keks" };
+  const SELL_NAMES = { ghostEgg:"Geister-Ei", chickenEgg:"Hühner-Ei", spiegelei:"Spiegelei", tintenEssenz:"Tinten-Essenz", cookie:"Keks", darkIron:"Dunkles Eisen" };
   // Info-Panel + Verkaufen-Button anhand aktueller Auswahl aktualisieren.
   // Zählt pro Typ, wieviele ausgewählt sind, und summiert den Gesamt-Verkaufswert.
   function updateSellShopSelectionUI(){
@@ -3188,6 +4746,7 @@
     for(let i = 0; i < player.chickenEggs;  i++) sellShopItems.push({ key:"chickenEgg"   });
     for(let i = 0; i < player.spiegelei;    i++) sellShopItems.push({ key:"spiegelei"    });
     for(let i = 0; i < player.tintenEssenz; i++) sellShopItems.push({ key:"tintenEssenz" });
+    for(let i = 0; i < player.darkIron;     i++) sellShopItems.push({ key:"darkIron"     });
     // Ausgewählte Indizes, die es nicht mehr gibt (Item verkauft → Array kürzer) entfernen.
     for(const idx of Array.from(sellShopSelected)){
       if(idx >= sellShopItems.length) sellShopSelected.delete(idx);
@@ -3251,6 +4810,7 @@
       else if(key === "chickenEgg") have = player.chickenEggs;
       else if(key === "spiegelei")  have = player.spiegelei;
       else if(key === "tintenEssenz") have = player.tintenEssenz;
+      else if(key === "darkIron")     have = player.darkIron;
       const sold = Math.min(wanted, have);
       if(sold <= 0) continue;
       const price = SELL_PRICES[key];
@@ -3258,6 +4818,7 @@
       else if(key === "chickenEgg")   player.chickenEggs  -= sold;
       else if(key === "spiegelei")    player.spiegelei    -= sold;
       else if(key === "tintenEssenz") player.tintenEssenz -= sold;
+      else if(key === "darkIron")     player.darkIron     -= sold;
       earned += price * sold;
       soldParts.push(`${sold}× ${SELL_NAMES[key] || key}`);
     }
@@ -3835,25 +5396,26 @@
   document.getElementById("closeMapBtn").addEventListener("click", closeMap);
   mapHudEl.addEventListener("click", () => { if(!inMap && !dead && !inShop && !inSellShop && !inInventory && !inCrystalOffer) openMap(); });
   function renderMapUI(){
-    // 4×4 Grid: nur Items die NICHT gerade ausgerüstet/in einem Slot sind
+    // 4×4 Grid: nur stapelbare Ressourcen. Waffen wie die Kettensäge werden hier NICHT
+    // angezeigt — sie werden ausschließlich über die schwarze Truhen-Inventar-UI verwaltet.
     const items = [];
-    if(player.ownsChainsaw && slotContents[0] !== "chainsaw")      items.push({ icon:"⚙️", title:"Kettensäge (abgelegt)" });
-    // Geister-Eier: jedes bekommt ein eigenes Feld
-    for(let i = 0; i < player.ghostEggs; i++){
-      items.push({ type:"ghostEgg", title:"Geister-Ei" });
-    }
-    // Hühner-Eier: jedes bekommt ein eigenes Feld
-    for(let i = 0; i < player.chickenEggs; i++){
-      items.push({ type:"chickenEgg", title:"Hühner-Ei" });
-    }
-    // Spiegeleier: jedes bekommt ein eigenes Feld
-    for(let i = 0; i < player.spiegelei; i++){
-      items.push({ type:"spiegelei", title:"Spiegelei" });
-    }
-    // Tinten-Essenz: jedes bekommt ein eigenes Feld
-    for(let i = 0; i < player.tintenEssenz; i++){
-      items.push({ type:"tintenEssenz", title:"Tinten-Essenz" });
-    }
+    // Alle folgenden Items sind stapelbar bis 50 pro Feld (Holz bis 128).
+    const pushStacks = (count, cap, type, singular) => {
+      let remaining = count;
+      while(remaining > 0){
+        const stack = Math.min(cap, remaining);
+        items.push({ type, title:`${singular} × ${stack}`, count:stack });
+        remaining -= stack;
+      }
+    };
+    pushStacks(player.ghostEggs,      50, "ghostEgg",      "Geister-Ei");
+    pushStacks(player.chickenEggs,    50, "chickenEgg",    "Hühner-Ei");
+    pushStacks(player.spiegelei,      50, "spiegelei",     "Spiegelei");
+    pushStacks(player.tintenEssenz,   50, "tintenEssenz",  "Tinten-Essenz");
+    pushStacks(player.darkIron,       50, "darkIron",      "Dunkles Eisen");
+    pushStacks(player.wood,           128, "wood",         "Holz");
+    pushStacks(player.normalSaplings, 50, "sapling",       "Setzling");
+    pushStacks(player.graveSaplings,  50, "sapling_grave", "Friedhofs-Setzling");
     mapGridEl.innerHTML = "";
     for(let i = 0; i < 16; i++){
       const cell = document.createElement("div");
@@ -3936,14 +5498,104 @@
             <circle cx="2.4" cy="5" r="2" fill="#5a4aa0" opacity="0.85"/>
             <circle cx="3" cy="4" r=".7" fill="#a89ce0" opacity="0.9"/>
           </svg>`;
+        } else if(items[i].type === "darkIron"){
+          cell.addEventListener("mouseenter", () => {
+            const t = document.getElementById("mapTooltip");
+            t.textContent = "⛓️ Dunkles Eisen — Verkaufshaus: 5 E";
+            t.style.opacity = "1";
+          });
+          cell.addEventListener("mouseleave", () => {
+            const t = document.getElementById("mapTooltip");
+            t.style.opacity = "0";
+          });
+          cell.innerHTML = `<svg viewBox="-22 -22 44 44" width="44" height="44" style="display:block">
+            <ellipse cx="0" cy="17" rx="13" ry="3.4" fill="#000" opacity="0.4"/>
+            <polygon points="-13,-5 -8,-15 3,-16 13,-10 15,2 10,13 -3,15 -13,7"
+                     fill="#2a2f38" stroke="#0e1116" stroke-width="1.4"/>
+            <polyline points="-8,-15 -3,-3 10,-10" fill="none" stroke="#4a5260" stroke-width="1.4" opacity="0.7"/>
+            <polyline points="-3,-3 -10,7 -3,13" fill="none" stroke="#4a5260" stroke-width="1.4" opacity="0.7"/>
+            <path d="M -6 -10 Q 0 -5 5 -13" fill="none" stroke="#8a92a0" stroke-width="1.7" opacity="0.85" stroke-linecap="round"/>
+          </svg>`;
+        } else if(items[i].type === "wood"){
+          cell.addEventListener("mouseenter", () => {
+            const t = document.getElementById("mapTooltip");
+            t.textContent = `🪵 Holz × ${items[i].count} — stapelbar bis 128`;
+            t.style.opacity = "1";
+          });
+          cell.addEventListener("mouseleave", () => {
+            const t = document.getElementById("mapTooltip");
+            t.style.opacity = "0";
+          });
+          // Holzscheit: liegender brauner Stamm mit Jahresringen an der Stirnseite.
+          cell.innerHTML = `<svg viewBox="-22 -22 44 44" width="44" height="44" style="display:block">
+            <ellipse cx="0" cy="16" rx="16" ry="3" fill="#000" opacity="0.35"/>
+            <rect x="-16" y="-7" width="30" height="14" rx="2" fill="#7a4a25" stroke="#3f2612" stroke-width="1.4"/>
+            <rect x="-16" y="-7" width="30" height="3" fill="#a06a3a" opacity="0.6"/>
+            <line x1="-10" y1="-4" x2="12" y2="-4" stroke="#5c3618" stroke-width="0.6" opacity="0.6"/>
+            <line x1="-12" y1="2" x2="10" y2="2" stroke="#5c3618" stroke-width="0.6" opacity="0.6"/>
+            <ellipse cx="14" cy="0" rx="5" ry="7" fill="#c9a877" stroke="#3f2612" stroke-width="1.4"/>
+            <ellipse cx="14" cy="0" rx="3.2" ry="4.5" fill="none" stroke="#8b6a3a" stroke-width="0.9"/>
+            <ellipse cx="14" cy="0" rx="1.6" ry="2.3" fill="none" stroke="#8b6a3a" stroke-width="0.9"/>
+            <circle cx="14" cy="0" r="0.6" fill="#5c3618"/>
+          </svg>`;
+        } else if(items[i].type === "sapling" || items[i].type === "sapling_grave"){
+          const sapKey = items[i].type === "sapling" ? "normal" : "graveyard";
+          const isEquipped = player.equippedSapling === sapKey;
+          const label = items[i].type === "sapling"
+            ? `🌱 Setzling × ${items[i].count}`
+            : `🥀 Friedhofs-Setzling × ${items[i].count}`;
+          const hint = isEquipped
+            ? "Klick: ablegen · mit Axt in Slot 1 + E pflanzen"
+            : "Klick: anlegen · mit Axt in Slot 1 + E pflanzen";
+          cell.addEventListener("mouseenter", () => {
+            const t = document.getElementById("mapTooltip");
+            t.textContent = `${label} — ${hint}`;
+            t.style.opacity = "1";
+          });
+          cell.addEventListener("mouseleave", () => {
+            const t = document.getElementById("mapTooltip");
+            t.style.opacity = "0";
+          });
+          if(isEquipped){
+            cell.style.outline = "2px solid #8fd88a";
+            cell.style.outlineOffset = "-2px";
+          }
+          // Setzling per Klick auswählen — nutzt mousedown (feuert sofort, unabhängig davon
+          // ob renderMapUI die Zelle danach ersetzt). stopPropagation verhindert Waffen-Trigger.
+          cell.style.cursor = "pointer";
+          cell.addEventListener("mousedown", (e) => {
+            e.preventDefault(); e.stopPropagation();
+            player.equippedSapling = (player.equippedSapling === sapKey) ? null : sapKey;
+            renderMapUI();
+          });
+          if(items[i].type === "sapling"){
+            // pointer-events:none auf dem SVG → Klicks landen garantiert auf der Zelle.
+            cell.innerHTML = `<svg viewBox="-22 -22 44 44" width="44" height="44" style="display:block;pointer-events:none">
+              <path d="M -10 15 Q 0 10 10 15 L 8 18 L -8 18 Z" fill="#6e4a2b" stroke="#3f2612" stroke-width="1"/>
+              <rect x="-1.5" y="-2" width="3" height="16" fill="#7a5233" stroke="#3f2612" stroke-width="0.6"/>
+              <path d="M 0 0 Q -10 -4 -14 -14 Q -7 -12 -2 -6 Z" fill="#3f9a4f" stroke="#1e5a2a" stroke-width="1"/>
+              <path d="M 0 -4 Q 10 -6 14 -18 Q 6 -14 1 -8 Z" fill="#4fb060" stroke="#1e5a2a" stroke-width="1"/>
+              <circle cx="0" cy="-9" r="3" fill="#3f9a4f" stroke="#1e5a2a" stroke-width="0.8"/>
+            </svg>`;
+          } else {
+            cell.innerHTML = `<svg viewBox="-22 -22 44 44" width="44" height="44" style="display:block;pointer-events:none">
+              <path d="M -10 15 Q 0 10 10 15 L 8 18 L -8 18 Z" fill="#3f2a1a" stroke="#1a0f08" stroke-width="1"/>
+              <path d="M 0 14 L 0 -14" stroke="#3f2a1a" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+              <path d="M 0 -4 Q -6 -8 -10 -14" stroke="#3f2a1a" stroke-width="1.6" stroke-linecap="round" fill="none"/>
+              <path d="M 0 -6 Q 6 -10 10 -16" stroke="#3f2a1a" stroke-width="1.6" stroke-linecap="round" fill="none"/>
+              <path d="M -10 -14 L -13 -18" stroke="#3f2a1a" stroke-width="1.2" stroke-linecap="round" fill="none"/>
+              <path d="M 10 -16 L 13 -20" stroke="#3f2a1a" stroke-width="1.2" stroke-linecap="round" fill="none"/>
+            </svg>`;
+          }
         } else {
           cell.textContent = items[i].icon;
-          if(items[i].count && items[i].count > 1){
-            const badge = document.createElement("span");
-            badge.className = "mcount";
-            badge.textContent = items[i].count;
-            cell.appendChild(badge);
-          }
+        }
+        // Einheitlicher Count-Badge für alle stapelbaren Items (wenn count > 1).
+        if(items[i].count && items[i].count > 1){
+          const badge = document.createElement("span");
+          badge.className = "mcount";
+          badge.textContent = items[i].count;
+          cell.appendChild(badge);
         }
       }
       mapGridEl.appendChild(cell);
@@ -3989,18 +5641,43 @@
     svgEl("rect", { x:0, y:240-BORDER*SCL, width:320, height:BORDER*SCL, fill:"#3a3d42" });
     svgEl("rect", { x:0, y:0, width:BORDER*SCL, height:240, fill:"#3a3d42" });
     svgEl("rect", { x:320-BORDER*SCL, y:0, width:BORDER*SCL, height:240, fill:"#3a3d42" });
-    // Friedhof-Polygon (nur wenn schon besucht)
-    if(gyPoints && player.visitedGraveyard){
+    // Zwei Seen + Fluss im Süden — nur sichtbar, wo der Spieler entdeckt hat (Fog-of-War).
+    // Fluss: Kreise pro densePoint, nur wenn dessen Zelle exploriert ist. Kreise überlappen und
+    // ergeben visuell die Fluss-Linie.
+    if(waterRiver && waterRiver.points){
+      const rR = waterRiver.h/2 * SCL;
+      for(const p of waterRiver.points){
+        const cellX = Math.floor(p[0] / MAP_CELL), cellY = Math.floor(p[1] / MAP_CELL);
+        if(exploredCells.has(cellX + "_" + cellY)){
+          svgEl("circle", { cx:p[0]*SCL, cy:p[1]*SCL, r:rR, fill:"#3a78b8" });
+        }
+      }
+    }
+    // Seen: Ellipse nur zeichnen wenn irgendeine ihrer 3×3 Kern-Zellen entdeckt wurde.
+    for(const L of waterLakes){
+      const lx = Math.floor(L.cx / MAP_CELL), ly = Math.floor(L.cy / MAP_CELL);
+      let seen = false;
+      for(let dx=-1; dx<=1 && !seen; dx++) for(let dy=-1; dy<=1 && !seen; dy++){
+        if(exploredCells.has((lx+dx) + "_" + (ly+dy))) seen = true;
+      }
+      if(!seen) continue;
+      svgEl("ellipse", { cx:L.cx*SCL, cy:L.cy*SCL, rx:L.rx*SCL, ry:L.ry*SCL,
+                         fill:"#3a78b8", stroke:"#1e4a80", "stroke-width":.8 });
+      svgEl("ellipse", { cx:L.cx*SCL, cy:L.cy*SCL, rx:(L.rx-30)*SCL, ry:(L.ry-22)*SCL,
+                         fill:"#2a5a9f" });
+    }
+    // Friedhof-Polygon (sichtbar wenn besucht ODER vom Händler enthüllt)
+    if(gyPoints && (player.visitedGraveyard || player.knowsGraveyard)){
       const pts = gyPoints.map(p => (p[0]*SCL).toFixed(1)+","+(p[1]*SCL).toFixed(1)).join(" ");
       svgEl("polygon", { points:pts, fill:"#c8ccd0", stroke:"#7a7c80", "stroke-width":.8 });
     }
-    // Dorf-Rechteck + Haus-Symbol als Marker — erst sichtbar, sobald der Spieler das Dorf einmal betreten hat
-    if(player.visitedVillage){
+    // Dorf-Rechteck + Haus-Symbol als Marker — immer sichtbar zur Orientierung
+    {
       svgEl("rect", { x:V.x0*SCL, y:V.y0*SCL, width:VW*SCL, height:VH*SCL,
                       fill:"#8d8f94", stroke:"#3a3d42", "stroke-width":1 });
       // Ein zentrales Haus-Symbol markiert das Dorf auf der Karte
       const HCX = (V.x0 + V.x1) / 2, HCY = (V.y0 + V.y1) / 2;
-      const HW = 240, HH = 200;                                                    // Haus-Symbol-Größe in Weltkoordinaten (groß & gut sichtbar)
+      const HW = 240, HH = 200;
       svgEl("rect",    { x:(HCX-HW/2)*SCL, y:(HCY-HH/2)*SCL, width:HW*SCL, height:HH*SCL,
                          fill:"#e6d5b0", stroke:"#5c3a1a", "stroke-width":1.5 });
       svgEl("polygon", { points:`${(HCX-HW/2-20)*SCL},${(HCY-HH/2)*SCL} ${(HCX+HW/2+20)*SCL},${(HCY-HH/2)*SCL} ${HCX*SCL},${(HCY-HH/2-110)*SCL}`,
@@ -4011,11 +5688,11 @@
       svgEl("rect",    { x:(HCX-85)*SCL, y:(HCY-HH/2+28)*SCL, width:48*SCL, height:48*SCL, fill:"#6a8caf", stroke:"#5c3a1a", "stroke-width":1 });
       svgEl("rect",    { x:(HCX+37)*SCL, y:(HCY-HH/2+28)*SCL, width:48*SCL, height:48*SCL, fill:"#6a8caf", stroke:"#5c3a1a", "stroke-width":1 });
     }
-    // Wohnwagen-Ort: exaktes Waldtierchen (sichtbar sobald die Zelle entdeckt ist, also der Spieler in der Nähe war)
+    // Wohnwagen-Ort: exaktes Waldtierchen (sichtbar sobald die Zelle entdeckt ist ODER Händler-Reveal)
     if(crystalDoor){
       const cwCellX = Math.floor(crystalDoor.x / MAP_CELL);
       const cwCellY = Math.floor(crystalDoor.y / MAP_CELL);
-      if(exploredCells.has(cwCellX + "_" + cwCellY)){
+      if(exploredCells.has(cwCellX + "_" + cwCellY) || player.knowsWaldtierchen){
       const wx = crystalDoor.x * SCL, wy = crystalDoor.y * SCL;
       const SC = 0.6;
       const tG = svgEl("g", { transform:`translate(${wx} ${wy}) scale(${SC})` });
@@ -4070,22 +5747,24 @@
                    || (inGy  && player.visitedGraveyard);
       if(!visible) continue;
       const cx = ch.x * SCL, cy = ch.y * SCL;
+      // Farbwahl: normale Truhe = Holz, goldene = kräftiges Gold zur Unterscheidung.
+      const bodyFill   = ch.golden ? "#e0b03a" : "#7a4a25";
+      const bodyStroke = ch.golden ? "#7a5a10" : "#3f2612";
+      const lidFill    = ch.golden ? "#f4d76a" : "#a06a3a";
       if(ch.opened){
-        // Offene Truhe: nach hinten geklappter Deckel + Truhen-Kasten + goldenes Innenleben + 3 Goldstücke
         svgEl("path", { d:`M ${cx-5.5} ${cy-3.5} Q ${cx-5.5} ${cy-9} ${cx} ${cy-9} Q ${cx+5.5} ${cy-9} ${cx+5.5} ${cy-3.5} L ${cx+5.5} ${cy-2} Q ${cx+5.5} ${cy-7.5} ${cx} ${cy-7.5} Q ${cx-5.5} ${cy-7.5} ${cx-5.5} ${cy-2} Z`,
-                        fill:"#8a5a2c", stroke:"#3f2612", "stroke-width":.5 });
-        svgEl("rect", { x:cx-5.5, y:cy-2, width:11, height:7, fill:"#7a4a25", stroke:"#3f2612", "stroke-width":.5 });
+                        fill:ch.golden ? "#c8981f" : "#8a5a2c", stroke:bodyStroke, "stroke-width":.5 });
+        svgEl("rect", { x:cx-5.5, y:cy-2, width:11, height:7, fill:bodyFill, stroke:bodyStroke, "stroke-width":.5 });
         svgEl("rect", { x:cx-4.5, y:cy-1.2, width:9, height:4.5, fill:"#ffd86b" });
         svgEl("circle", { cx:cx-2.4, cy:cy+1.2, r:1, fill:"#f0b840", stroke:"#5c3a0c", "stroke-width":.3 });
         svgEl("circle", { cx:cx,     cy:cy+1.6, r:1, fill:"#f0b840", stroke:"#5c3a0c", "stroke-width":.3 });
         svgEl("circle", { cx:cx+2.4, cy:cy+1.2, r:1, fill:"#f0b840", stroke:"#5c3a0c", "stroke-width":.3 });
       } else {
-        // Geschlossene Truhe: Rechteck + Bogen-Deckel
-        svgEl("rect", { x:cx-5.5, y:cy-1.8, width:11, height:7, fill:"#7a4a25", stroke:"#3f2612", "stroke-width":.5 });
+        svgEl("rect", { x:cx-5.5, y:cy-1.8, width:11, height:7, fill:bodyFill, stroke:bodyStroke, "stroke-width":.5 });
         svgEl("path", { d:`M ${cx-5.5} ${cy-1.8} Q ${cx-5.5} ${cy-6} ${cx} ${cy-6} Q ${cx+5.5} ${cy-6} ${cx+5.5} ${cy-1.8} Z`,
-                        fill:"#a06a3a", stroke:"#3f2612", "stroke-width":.5 });
+                        fill:lidFill, stroke:bodyStroke, "stroke-width":.5 });
         // Schloss
-        svgEl("rect", { x:cx-1, y:cy-1, width:2, height:2.6, fill:"#c9b791", stroke:"#3f2612", "stroke-width":.3 });
+        svgEl("rect", { x:cx-1, y:cy-1, width:2, height:2.6, fill:ch.golden ? "#fff4c0" : "#c9b791", stroke:bodyStroke, "stroke-width":.3 });
       }
     }
     // Unaufgehobene Karte (auf dem zweiten Baumstumpf) — nur zeigen wenn die Zelle entdeckt ist
@@ -4101,10 +5780,10 @@
         svgEl("line",   { x1:mxp+.8, y1:myp+.4, x2:mxp-1.2, y2:myp+2, stroke:"#c04040", "stroke-width":.8, "stroke-linecap":"round" });
       }
     }
-    // Unaufgehobene Uhr (auf dem Baumstumpf) — nur zeigen wenn die Zelle entdeckt ist
+    // Unaufgehobene Uhr (auf dem Baumstumpf) — nur zeigen wenn die Zelle entdeckt ist ODER Händler-Reveal
     if(!hasClock && !droppedClock){
       const cellX = Math.floor(sx / MAP_CELL), cellY = Math.floor(sy / MAP_CELL);
-      if(exploredCells.has(cellX + "_" + cellY)){
+      if(exploredCells.has(cellX + "_" + cellY) || player.knowsClock){
         const ux = sx * SCL, uy = sy * SCL;
         svgEl("circle", { cx:ux, cy:uy, r:6, fill:"#ffe08a", opacity:.55 });
         svgEl("circle", { cx:ux, cy:uy, r:4.2, fill:"#f5f0e0", stroke:"#c9a24b", "stroke-width":.9 });
@@ -4126,6 +5805,14 @@
     else if(e.code==="Escape" && inShop){ closeShop(); }
     else if(e.code==="Escape" && inSellShop){ closeSellShop(); }
     else if(e.code==="Escape" && inInventory){ closeInventory(); }
+    else if(e.code==="Escape" && inTrader){ closeTrader(); }
+    else if(e.code==="KeyE" && nearTrader && !inTrader && !dead && !inShop && !inSellShop && !inInventory && !inMap && !inCrystalOffer && !inTherme && !cutsceneActive){ openTrader(); }
+    else if(e.code==="KeyE" && !dead && !inShop && !inSellShop && !inInventory && !inMap && !inCrystalOffer && !inTherme && !cutsceneActive && !inTrader
+            && !activeChest && !activeFirePet && !activeInvChest && !nearTrader
+            && slotContents[0]==="axt" && equippedSlot===1 && player.equippedSapling){
+      // Setzling pflanzen: nur wenn Axt ausgerüstet + Setzling ausgerüstet + kein anderes E-Ziel.
+      plantSapling();
+    }
     else if(e.code==="Escape" && inMap){ closeMap(); }
     else if(e.code==="KeyM" && inMap){ closeMap(); }
     else if(e.code==="KeyM" && !dead && !inShop && !inSellShop && !inInventory && !inCrystalOffer){ openMap(); }
@@ -4199,16 +5886,17 @@
     activeBush=null;
   });
 
-  // ---- Truhe: 5× E zum Öffnen ----
+  // ---- Truhe: N× E zum Öffnen (Standard 5, goldene Truhen 10) ----
   addEventListener("keydown", e=>{
     if(e.code!=="KeyE" || !activeChest || dead || inShop || inSellShop || inInventory || inMap || inCrystalOffer || inTherme || cutsceneActive) return;
     if(activeChest.opened) return;
     activeChest.presses++;
-    activeChest.hintText.textContent = `drücke E (${activeChest.presses}/5)`;
-    // Deckel schrittweise nach hinten kippen (0 → -100°)
-    const angle = -20 * activeChest.presses;
+    const need = activeChest.pressesNeeded || 5;
+    activeChest.hintText.textContent = `drücke E (${activeChest.presses}/${need})`;
+    // Deckel schrittweise nach hinten kippen (linear vom Fortschritt abhängig, Endwinkel ~-100°)
+    const angle = -100 * (activeChest.presses / need);
     activeChest.lid.setAttribute("transform", `rotate(${angle} 0 -14)`);
-    if(activeChest.presses >= 5){
+    if(activeChest.presses >= need){
       activeChest.opened = true;
       activeChest.lid.style.display = "none";               // Deckel weg, Belohnung sichtbar
       activeChest.rewardInChest.style.display = "";
@@ -4233,20 +5921,28 @@
     // Waffen
     invWeapons.innerHTML = "";
     const weapons = [];
-    // Slot 1: Schwert oder Kettensäge; wenn Kettensäge besessen, wird beides angezeigt mit Toggle
-    if(slotContents[0] === "sword"){
-      weapons.push({ icon:"🗡", name:"Schwert", desc:"Slot 1 · Klick = Slash (25), Doppelklick = Stich (40)", equipped:true });
-      if(player.ownsChainsaw){
-        weapons.push({ icon:"⚙️", name:"Kettensäge", desc:"Slot 1 · Klick = 30 DMG, 4× spammen = Kreisschwung, voll = Wurfsterne",
-                       toggle:true, equipped:false, action:awardChainsaw });
-      }
-    } else if(slotContents[0] === "chainsaw"){
-      weapons.push({ icon:"⚙️", name:"Kettensäge", desc:"Slot 1 · Klick = 30 DMG, 4× spammen = Kreisschwung, voll = Wurfsterne",
-                     toggle:true, equipped:true, action:equipSword });
-      weapons.push({ icon:"🗡", name:"Schwert", desc:"Slot 1 · Ablegen der Kettensäge, um es wieder zu tragen", equipped:false });
+    // Slot 1: eine von Anker/Schwert/Kettensäge. Aktive Waffe wird als "(getragen)" markiert,
+    // die anderen (falls besessen) bekommen einen Anlegen-Button.
+    const slot1 = slotContents[0];
+    const slot1Opts = [];
+    if(player.ownsAnker){
+      slot1Opts.push({ key:"anker",    icon:"⚓", name:"Anker",      desc:"Slot 1 · Klick = 50 DMG, 1 s Abklingzeit",         action:equipAnker });
+    }
+    if(player.ownsAxt){
+      slot1Opts.push({ key:"axt",      icon:"🪓", name:"Axt",        desc:"Slot 1 · Klick = 25 DMG, 1 s Abklingzeit",         action:equipAxt });
+    }
+    slot1Opts.push({   key:"sword",    icon:"🗡", name:"Schwert",    desc:"Slot 1 · Klick = Slash (25), Doppelklick = Stich (40)", action:equipSword });
+    if(player.ownsChainsaw){
+      slot1Opts.push({ key:"chainsaw", icon:"⚙️", name:"Kettensäge", desc:"Slot 1 · Klick = 30 DMG, 4× spammen = Kreisschwung, voll = Wurfsterne", action:awardChainsaw });
+    }
+    for(const opt of slot1Opts){
+      const equipped = slot1 === opt.key;
+      weapons.push({ icon:opt.icon, name:opt.name, desc:opt.desc,
+                     toggle: !equipped, equipped, action: opt.action });
     }
     if(slotContents[1] === "bow")      weapons.push({ icon:"🏹", name:"Bogen",      desc:"Slot 2 · Halten zum Aufladen (10 / 20 / 30 / 50 DMG)" });
     else if(slotContents[1] === "armbrust") weapons.push({ icon:"🎯", name:"Armbrust", desc:"Slot 2 · Klick = Schuss (45 DMG, 2 s Nachladen). Balken voll → Explosionsbolzen (35 DMG AoE)." });
+    if(slotContents[2] === "greenEye") weapons.push({ icon:"👁", name:"Grünes Auge", desc:"Slot 3 · Superkraft: Hitboxen sehen + 2× Laufgeschwindigkeit (nur Struckturenwelt)" });
     // Kekse und Spiritbox teilen sich Slot 4 — hier wechseln
     if(player.hasSpiritbox && slotContents[3] === "spiritbox"){
       weapons.push({ icon:"🔮", name:"Spiritbox", desc:"Slot 4 · Klick = Geist rufen / zurücknehmen",
@@ -4335,6 +6031,31 @@
       row.innerHTML = `<div class="iname">${r.icon} ${r.name}</div><div class="icount">${r.count}</div>`;
       invRes.appendChild(row);
     }
+    // Setzlinge: können ausgerüstet werden (aktiver Setzling wird beim Pflanzen mit Axt+E verwendet)
+    const saplings = [
+      { key:"normal",    icon:"🌱", name:"Setzling",             count:player.normalSaplings },
+      { key:"graveyard", icon:"🥀", name:"Friedhofs-Setzling",   count:player.graveSaplings },
+    ];
+    for(const sap of saplings){
+      if(sap.count <= 0 && player.equippedSapling !== sap.key) continue;
+      const row = document.createElement("div");
+      row.className = "irow";
+      const info = document.createElement("div");
+      const equipped = player.equippedSapling === sap.key;
+      info.innerHTML = `<div class="iname">${sap.icon} ${sap.name} × ${sap.count}${equipped ? " <span style='color:#8fd88a'>(ausgerüstet)</span>" : ""}</div><div class="idesc">Mit Axt ausgerüstet + E drücken zum Pflanzen</div>`;
+      row.appendChild(info);
+      if(sap.count > 0 || equipped){
+        const btn = document.createElement("button");
+        btn.className = equipped ? "iunequip" : "iequip";
+        btn.textContent = equipped ? "Ablegen" : "Anlegen";
+        btn.addEventListener("click", () => {
+          player.equippedSapling = equipped ? null : sap.key;
+          renderInventory();
+        });
+        row.appendChild(btn);
+      }
+      invRes.appendChild(row);
+    }
   }
 
   // ---- Lilanes Feuer: E heilt Spieler auf volle HP + aufsteigender Heilklang ----
@@ -4369,11 +6090,23 @@
     }
   });
 
-  // Slot 4 rendert entweder Spiritbox, Kekse oder ist leer — je nach slotContents[3]
+  // Slot 4 rendert Schild mit Stachel, Spiritbox, Kekse oder ist leer — je nach slotContents[3]
   function renderSlot4(){
     const slot = wslots[3];
     while(slot.firstChild) slot.removeChild(slot.firstChild);
-    if(slotContents[3] === "spiritbox"){
+    if(slotContents[3] === "schild"){
+      const img = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      img.setAttribute("width", "30"); img.setAttribute("height", "30");
+      img.setAttribute("viewBox", "0 0 30 30"); img.style.display = "block";
+      const useImg = document.createElementNS("http://www.w3.org/2000/svg", "image");
+      useImg.setAttributeNS("http://www.w3.org/1999/xlink", "href", "Fertige Bilder/Schild_mit_Stachel_nobg.png");
+      useImg.setAttribute("href", "Fertige Bilder/Schild_mit_Stachel_nobg.png");
+      useImg.setAttribute("x", "3"); useImg.setAttribute("y", "0");
+      useImg.setAttribute("width", "24"); useImg.setAttribute("height", "30");
+      useImg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+      img.appendChild(useImg);
+      slot.appendChild(img);
+    } else if(slotContents[3] === "spiritbox"){
       const svg = el("svg", { width:30, height:30, viewBox:"-15 -15 30 30", style:"display:block" }, slot);
       drawSpiritboxIcon(svg);
     } else if(slotContents[3] === "cookie" && player.cookies > 0){
@@ -4392,6 +6125,90 @@
     }
   }
   const renderCookieSlot = renderSlot4;   // Rückwärts-kompatible Aliase
+
+  // Slot 3 — Grünes Auge (Superkraft, nur SHOWCASE): Hitboxen sehen + 5× Geschwindigkeit.
+  function drawGreenEyeIcon(g){
+    // Grünes Auge im Slot-Icon
+    el("ellipse", { cx:0, cy:0, rx:13, ry:8, fill:"#0a2610", stroke:"#3fa04f","stroke-width":1.2 }, g);
+    el("ellipse", { cx:0, cy:0, rx:11, ry:6.5, fill:"#a8f0a4" }, g);
+    el("circle",  { cx:0, cy:0, r:4.5, fill:"#0d3418" }, g);
+    el("circle",  { cx:0, cy:0, r:2, fill:"#000" }, g);
+    el("circle",  { cx:1.4, cy:-1.4, r:.7, fill:"#fff" }, g);
+  }
+  function renderSlot3(){
+    const slot = wslots[2];
+    while(slot.firstChild) slot.removeChild(slot.firstChild);
+    if(slotContents[2] === "greenEye"){
+      const svg = el("svg", { width:30, height:30, viewBox:"-15 -15 30 30", style:"display:block" }, slot);
+      drawGreenEyeIcon(svg);
+    }
+  }
+  // renderSlot3() wird erst weiter unten aufgerufen, sobald wslots/slotContents definiert sind.
+
+  // Hitbox-Overlay-Layer für die Grünes-Auge-Superkraft
+  const hitboxLayer = el("g", { style:"display:none; pointer-events:none;" }, world);
+  let selectedSolid = null;   // ausgewählte Solid-Hitbox (per Klick), null wenn keine
+  function updateHitboxOverlay(){
+    if(!isGreenEyeActive()){
+      if(hitboxLayer.style.display !== "none") hitboxLayer.style.display = "none";
+      return;
+    }
+    // Jeden Frame neu aufbauen (Solids/Walls können sich ändern, z. B. Bäume gefällt)
+    while(hitboxLayer.firstChild) hitboxLayer.removeChild(hitboxLayer.firstChild);
+    for(const s of solids){
+      const sel = (s === selectedSolid);
+      el("circle", { cx:s.x, cy:s.y, r:s.r,
+                     fill: sel ? "rgba(255,220,0,0.30)" : "rgba(0,255,80,0.18)",
+                     stroke: sel ? "#ffff00" : "#00ff55",
+                     "stroke-width": sel ? 2.5 : 1.5 }, hitboxLayer);
+      if(sel){
+        const dx = (s._origX !== undefined ? (s.x - s._origX).toFixed(1) : "0.0");
+        const dy = (s._origY !== undefined ? (s.y - s._origY).toFixed(1) : "0.0");
+        const dia = (s.r * 2).toFixed(1);
+        const t = el("text", { x: s.x + s.r + 4, y: s.y - s.r - 2,
+                     fill:"#ffff00", "font-size":"11", "font-family":"monospace",
+                     "font-weight":"800",
+                     stroke:"#000", "stroke-width":"3", "paint-order":"stroke" }, hitboxLayer);
+        t.textContent = `Δx: ${dx}  Δy: ${dy}  ⌀: ${dia}`;
+      }
+    }
+    for(const wr of wallRects){
+      const sel = (wr === selectedSolid);
+      el("rect", { x:wr.x, y:wr.y, width:wr.w, height:wr.h,
+                   fill: sel ? "rgba(255,220,0,0.30)" : "rgba(0,255,80,0.14)",
+                   stroke: sel ? "#ffff00" : "#00ff55",
+                   "stroke-width": sel ? 2.5 : 1.5 }, hitboxLayer);
+      if(sel && wr._origX !== undefined){
+        const dx = (wr.x - wr._origX).toFixed(1);
+        const dy = (wr.y - wr._origY).toFixed(1);
+        const t = el("text", { x: wr.x + wr.w + 4, y: wr.y - 2,
+                     fill:"#ffff00", "font-size":"11", "font-family":"monospace",
+                     "font-weight":"800",
+                     stroke:"#000", "stroke-width":"3", "paint-order":"stroke" }, hitboxLayer);
+        t.textContent = `Δx: ${dx}  Δy: ${dy}`;
+      }
+    }
+    for(const gr of gateRects){
+      const sel = (gr === selectedSolid);
+      el("rect", { x:gr.x, y:gr.y, width:gr.w, height:gr.h,
+                   fill: sel ? "rgba(255,220,0,0.30)" : "rgba(80,180,255,0.14)",
+                   stroke: sel ? "#ffff00" : "#40b0ff",
+                   "stroke-width": sel ? 2.5 : 1.5 }, hitboxLayer);
+      if(sel && gr._origX !== undefined){
+        const dx = (gr.x - gr._origX).toFixed(1);
+        const dy = (gr.y - gr._origY).toFixed(1);
+        const t = el("text", { x: gr.x + gr.w + 4, y: gr.y - 2,
+                     fill:"#ffff00", "font-size":"11", "font-family":"monospace",
+                     "font-weight":"800",
+                     stroke:"#000", "stroke-width":"3", "paint-order":"stroke" }, hitboxLayer);
+        t.textContent = `Δx: ${dx}  Δy: ${dy}`;
+      }
+    }
+    // Spielerkollisions-Radius zur Referenz
+    el("circle", { cx:player.x, cy:player.y, r:player.r, fill:"rgba(255,200,0,0.18)",
+                   stroke:"#ffcc00","stroke-width":1.5 }, hitboxLayer);
+    hitboxLayer.style.display = "";
+  }
   function pickupCookie(){
     player.cookies++;
     // Wenn Spiritbox in Slot 4 → automatisch in die Truhe legen und Kekse in den Slot
@@ -4628,6 +6445,9 @@
     img.draggable = false;
     slot.appendChild(img);
     updateChainsawBar();
+    updateAnkerCdBar();
+    updateAnkerBar();
+    updateAxtCdBar();
   }
   // Schwert wieder in Slot 1 herstellen (Icon wie im Original-HTML)
   function equipSword(){
@@ -4643,6 +6463,30 @@
         </g>
       </svg>`;
     updateChainsawBar();   // versteckt den Balken, da Kettensäge nicht mehr equipped
+    updateAnkerCdBar();    // versteckt Anker-CD-Balken
+    updateAxtCdBar();      // versteckt Axt-CD-Balken
+  }
+  // Anker in Slot 1 einsetzen (ersetzt aktuelle Slot-1-Waffe)
+  function equipAnker(){
+    slotContents[0] = "anker";
+    const slot = wslots[0];
+    slot.innerHTML = `<img src="Fertige Bilder/Anker_nobg.png"
+                           style="width:34px; height:36px; display:block; object-fit:contain;" draggable="false"/>`;
+    updateChainsawBar();
+    updateAnkerCdBar();
+    updateAnkerBar();
+    updateAxtCdBar();
+  }
+  // Axt in Slot 1 einsetzen (ersetzt aktuelle Slot-1-Waffe)
+  function equipAxt(){
+    slotContents[0] = "axt";
+    const slot = wslots[0];
+    slot.innerHTML = `<img src="Fertige Bilder/Axt_nobg.png"
+                           style="width:26px; height:36px; display:block; object-fit:contain;" draggable="false"/>`;
+    updateChainsawBar();
+    updateAnkerCdBar();
+    updateAnkerBar();
+    updateAxtCdBar();
   }
   function pickupChainsaw(){
     player.ownsChainsaw = true;
@@ -4707,13 +6551,41 @@
   const keys = {};
   const MAP = { ArrowUp:"up",ArrowDown:"down",ArrowLeft:"left",ArrowRight:"right",
                 w:"up",s:"down",a:"left",d:"right",W:"up",S:"down",A:"left",D:"right" };
-  addEventListener("keydown", e=>{ const k=MAP[e.key]; if(k){keys[k]=true; e.preventDefault();} });
-  addEventListener("keyup",   e=>{ const k=MAP[e.key]; if(k){keys[k]=false; e.preventDefault();} });
+  addEventListener("keydown", e=>{
+    const k=MAP[e.key]; if(!k) return;
+    // Grünes Auge: Pfeiltasten verschieben die ausgewählte Hitbox statt den Spieler.
+    if(isGreenEyeActive() && e.key.startsWith("Arrow")) return;
+    keys[k]=true; e.preventDefault();
+  });
+  addEventListener("keyup", e=>{
+    const k=MAP[e.key]; if(!k) return;
+    if(isGreenEyeActive() && e.key.startsWith("Arrow")) return;
+    keys[k]=false; e.preventDefault();
+  });
+  // Grünes Auge: Pfeiltasten verschieben ausgewählte Solid-Hitbox um 1 Einheit.
+  addEventListener("keydown", e=>{
+    if(!isGreenEyeActive() || !selectedSolid) return;
+    let dx=0, dy=0;
+    if(e.key==="ArrowLeft") dx=-1;
+    else if(e.key==="ArrowRight") dx=1;
+    else if(e.key==="ArrowUp") dy=-1;
+    else if(e.key==="ArrowDown") dy=1;
+    else return;
+    e.preventDefault();
+    if(selectedSolid._origX === undefined){
+      selectedSolid._origX = selectedSolid.x;
+      selectedSolid._origY = selectedSolid.y;
+    }
+    selectedSolid.x += dx;
+    selectedSolid.y += dy;
+  });
 
   // ---- Waffen-Slots (1..4) ----
   const wslots = document.querySelectorAll("#weaponHud .wslot");
-  const slotContents = ["sword", null, null, null];    // Slot 1 hat Schwert, Rest leer
+  // Slot 3 = Grünes Auge (Superkraft) — nur in der Struckturenwelt (SHOWCASE) vorhanden.
+  const slotContents = ["sword", null, SHOWCASE ? "greenEye" : null, null];
   let equippedSlot = 1;
+  function isGreenEyeActive(){ return equippedSlot === 3 && slotContents[2] === "greenEye"; }
   function equipSlot(n){
     if(n<1 || n>4) return;
     equippedSlot = n;
@@ -4721,7 +6593,10 @@
     updateSpiritboxHeld();
     updateArmbrustBar();
     updateArmbrustCdBar();
+    updateSchildCdBar();
     updateChainsawBar();
+    updateAnkerCdBar();
+    updateAnkerBar();
     // Aim-Modus abbrechen wenn Armbrust nicht mehr equippet
     if(slotContents[equippedSlot-1] !== "armbrust" && armbrustAiming){
       armbrustAiming = false;
@@ -4770,6 +6645,39 @@
   const stage=document.getElementById("stage");
   stage.addEventListener("mousemove", e=>{ lastMouse.x=e.clientX; lastMouse.y=e.clientY; });
   stage.addEventListener("contextmenu", e=>e.preventDefault());
+  // Grünes Auge: Linksklick wählt eine Hitbox aus (Kreis oder Rechteck).
+  // Klick ins Leere hebt die Auswahl auf.
+  stage.addEventListener("mousedown", e=>{
+    if(!isGreenEyeActive() || e.button !== 0) return;
+    if(isOnUI(e.target)) return;
+    const w = screenToWorld(e.clientX, e.clientY);
+    let found = null;
+    // Kreise zuerst prüfen (typischerweise kleiner + spezifischer)
+    for(const s of solids){
+      if(Math.hypot(s.x - w.x, s.y - w.y) <= s.r + 3){ found = s; break; }
+    }
+    // Dann Wand-Rechtecke
+    if(!found){
+      for(const r of wallRects){
+        if(w.x >= r.x - 3 && w.x <= r.x + r.w + 3 && w.y >= r.y - 3 && w.y <= r.y + r.h + 3){
+          found = r; break;
+        }
+      }
+    }
+    // Dann Tor-Rechtecke
+    if(!found){
+      for(const r of gateRects){
+        if(w.x >= r.x - 3 && w.x <= r.x + r.w + 3 && w.y >= r.y - 3 && w.y <= r.y + r.h + 3){
+          found = r; break;
+        }
+      }
+    }
+    selectedSolid = found;
+    if(found && found._origX === undefined){
+      found._origX = found.x;
+      found._origY = found.y;
+    }
+  });
   let clickTimer=null;
   let bowCharge=null;                                     // { start } wenn Spieler zielt
   let armbrustAiming=false;                                // true wenn Maustaste gedrückt gehalten + Armbrust equippet
@@ -4789,6 +6697,7 @@
     if(isOnUI(e.target)) return;                            // Klicks auf HUD ignorieren
     if(!hasWeapon()) return;
     const w = slotContents[equippedSlot-1];
+    if(w === "greenEye") return;   // Superkraft — kein Angriff auf Klick
     if(w === "bow"){
       if(player.arrows <= 0) return;
       bowCharge = { start: gameTime };
@@ -4807,6 +6716,31 @@
     }
     if(w === "cookie"){                                   // Cookie: Klick zum Essen (+20 HP)
       eatCookie();
+      return;
+    }
+    if(w === "schild"){                                   // Schild mit Stachel: Klick = Schlag mit Rückstoß (25 DMG, 3 s CD)
+      if(player.schildCd > 0) return;
+      startAttack("schild_swing");
+      player.schildCd = 3.0;
+      return;
+    }
+    if(w === "anker"){                                    // Anker: Klick = harter Schlag (50 DMG, 1 s CD)
+      if(player.ankerCd > 0) return;
+      // Balken voll → Spezial-Kreisschwung wie Kettensäge, 60 DMG, danach Reset auf 0
+      if(player.ankerCharge >= 100){
+        startAttack("anker_spin");
+        player.ankerCharge = 0;
+        updateAnkerBar();
+      } else {
+        startAttack("anker_swing");
+      }
+      player.ankerCd = 1.0;
+      return;
+    }
+    if(w === "axt"){                                      // Axt: Klick = Schlag (25 DMG, 1 s CD)
+      if(player.axtCd > 0) return;
+      startAttack("axt_swing");
+      player.axtCd = 1.0;
       return;
     }
     if(w === "spiritbox"){                                // Spiritbox: Klick ruft Geist / nimmt ihn zurück
@@ -4889,6 +6823,10 @@
     if(!hasWeapon()) return;                            // ohne Waffe kein Angriff
     if(type === "chainsaw_slash") attack = { type, t:0, dur:0.28, dmg:30, hit:new Set() };
     else if(type === "chainsaw_spin") attack = { type, t:0, dur:0.5, dmg:50, hit:new Set(), startAngle:aimAngle };
+    else if(type === "schild_swing") attack = { type, t:0, dur:0.32, dmg:25, hit:new Set(), knockback:true };
+    else if(type === "anker_swing")  attack = { type, t:0, dur:0.35, dmg:50, hit:new Set(), knockback:true };
+    else if(type === "anker_spin")   attack = { type, t:0, dur:0.55, dmg:60, hit:new Set(), knockback:true, startAngle:aimAngle };
+    else if(type === "axt_swing")    attack = { type, t:0, dur:0.5, dmg:25, hit:new Set(), startAngle:aimAngle };
     else attack = { type, t:0, dur: type==="slash"?0.28:0.34, dmg: type==="slash"?25:40, hit:new Set() };
   }
   // Kettensäge Super-Angriff bei vollem Balken: 5 Wurfsterne gefächert zur Maus
@@ -4915,7 +6853,7 @@
                     fill:"#2a2a30", stroke:"#000","stroke-width":.8 }, rot);
     el("polygon", { points:"0,-9 2.5,-2.5 0,0 -2.5,-2.5", fill:"#6a6a72", opacity:.6 }, rot);
     el("circle",  { cx:0, cy:0, r:1.2, fill:"#c9b791" }, rot);
-    projectiles.push({ x:player.x, y:player.y, vx:dx*spd, vy:dy*spd, life, g, rot, dmg:10, isStar:true, angle, spin:0 });
+    projectiles.push({ x:player.x, y:player.y, vx:dx*spd, vy:dy*spd, life, g, rot, dmg:15, isStar:true, angle, spin:0 });
   }
   function updateArmbrustBar(){
     if(slotContents[1] !== "armbrust" || equippedSlot !== 2){ armbrustBar.style.display = "none"; return; }
@@ -4933,6 +6871,35 @@
     const progress = 1 - (player.armbrustCd / 2.0);           // 0 → 1 während Cd-Dauer 2s
     const w = 29 * Math.max(0, Math.min(1, progress));
     armbrustCdBarFill.setAttribute("width", w.toFixed(1));
+  }
+  function updateSchildCdBar(){
+    // Grauer Balken zeigt Schild-Abklingzeit (3 s): leer nach Schlag → voll wenn wieder schlagbar
+    if(slotContents[3] !== "schild" || equippedSlot !== 4 || player.schildCd <= 0){
+      schildCdBar.style.display = "none"; return;
+    }
+    schildCdBar.style.display = "";
+    const progress = 1 - (player.schildCd / 3.0);
+    const w = 29 * Math.max(0, Math.min(1, progress));
+    schildCdBarFill.setAttribute("width", w.toFixed(1));
+  }
+  function updateAnkerCdBar(){
+    // Grauer Balken zeigt Anker-Abklingzeit (1 s)
+    if(slotContents[0] !== "anker" || equippedSlot !== 1 || player.ankerCd <= 0){
+      ankerCdBar.style.display = "none"; return;
+    }
+    ankerCdBar.style.display = "";
+    const progress = 1 - (player.ankerCd / 1.0);
+    const w = 29 * Math.max(0, Math.min(1, progress));
+    ankerCdBarFill.setAttribute("width", w.toFixed(1));
+  }
+  function updateAxtCdBar(){ /* Axt hat keinen sichtbaren CD-Balken. */ }
+  // Roter Ladebalken: +20 % pro Treffer, bei 100 % schaltet der Kreisschwung frei.
+  function updateAnkerBar(){
+    if(slotContents[0] !== "anker" || equippedSlot !== 1){ ankerBar.style.display = "none"; return; }
+    ankerBar.style.display = "";
+    const w = 29 * (Math.max(0, Math.min(100, player.ankerCharge)) / 100);
+    ankerBarFill.setAttribute("width", w.toFixed(1));
+    ankerBarFill.setAttribute("fill", player.ankerCharge >= 100 ? "#ffd86b" : "#e04a2a");
   }
   function shootArmbrustBolt(dmg, explosive){
     const wm = screenToWorld(lastMouse.x, lastMouse.y);
@@ -5041,8 +7008,8 @@
     if(!dead && !inShop && !inSellShop && !inInventory && !inCrystalOffer && !cutsceneActive){
       gameTime += dt;
     }
-    // Anfang der 1. Nacht (Tag 1 = 120 s) → einmalig Dämon-Cutscene
-    if(!demonCutscenePlayed && gameTime >= DAY){                // DAY = 120 s (Ende von Tag 1)
+    // Anfang von Nacht 2 (nach Tag 2) → einmalig Dämon-Cutscene
+    if(!demonCutscenePlayed && gameTime >= CYCLE + DAY){        // CYCLE + DAY = 360 s (Ende von Tag 2 = Anfang Nacht 2)
       demonCutscenePlayed = true;
       playDemonAwakenCutscene();
     }
@@ -5136,7 +7103,44 @@
     }
     if(inTherme){ updateTherme(dt); return; }               // Therme-Innenraum ersetzt normale Update
     if(cutsceneActive) return;                              // eingefroren während Cutscene
-    if(dead||inShop||inSellShop||inInventory||inCrystalOffer) return; // eingefroren im Todesbildschirm / Shop / Verkaufs-UI / Inventar / Kristall-Angebot
+    if(dead||inShop||inSellShop||inInventory||inCrystalOffer||inTrader) return; // eingefroren im Todesbildschirm / Shop / Verkaufs-UI / Inventar / Kristall-Angebot / Trader
+
+    // Spezial-Händler: erscheint an Tag 3, 6, 9, ... (dayIdx = 2, 5, 8, ...).
+    // Reset seiner Trades bei jedem neuen Händler-Tag.
+    {
+      const dayIdx = Math.floor(gameTime / CYCLE);
+      const isTraderDay = (dayIdx + 1) % 3 === 0;
+      if(isTraderDay && traderState.lastActiveDay !== dayIdx){
+        traderState.lastActiveDay = dayIdx;
+        traderState.tradedTinten = false;
+        traderState.tradedIron   = false;
+        // Ankunfts-Nachricht: einmal pro Händler-Tag, sobald der Händler auftaucht.
+        const h = document.getElementById("hint");
+        if(h){
+          h.textContent = "🧙 Der Spezial-Händler ist eingetroffen! (rechts vom Verkaufshaus)";
+          h.style.opacity = "1";
+          setTimeout(() => h.style.opacity = "0", 4500);
+        }
+      }
+      const shouldShow = isTraderDay && (!traderState.tradedTinten || !traderState.tradedIron);
+      traderG.style.display = shouldShow ? "" : "none";
+      if(shouldShow){
+        traderBubble.style.display = "";
+        traderSign.style.display   = "";
+        updateTraderBubble();
+        updateTraderSign();
+      } else {
+        traderBubble.style.display = "none";
+        traderSign.style.display   = "none";
+      }
+      // Nähe-Check (nur wenn sichtbar)
+      nearTrader = shouldShow && Math.hypot(player.x - traderX, player.y - traderY) < 55;
+      if(nearTrader !== traderWasNear){
+        traderWasNear = nearTrader;
+        traderHint.style.display = nearTrader ? "" : "none";
+      }
+    }
+
     // Armbrust-Cooldown
     if(player.armbrustCd > 0){
       player.armbrustCd = Math.max(0, player.armbrustCd - dt);
@@ -5150,6 +7154,22 @@
         }
       }
     }
+    // Schild-Cooldown (3 s zwischen Schlägen)
+    if(player.schildCd > 0){
+      player.schildCd = Math.max(0, player.schildCd - dt);
+      updateSchildCdBar();
+    }
+    // Anker-Cooldown (1 s zwischen Schlägen)
+    if(player.ankerCd > 0){
+      player.ankerCd = Math.max(0, player.ankerCd - dt);
+      updateAnkerCdBar();
+    }
+    // Axt-Cooldown (1 s zwischen Schlägen) — kein sichtbarer Balken.
+    if(player.axtCd > 0){
+      player.axtCd = Math.max(0, player.axtCd - dt);
+    }
+    // Baum-Animationen: Chop-Shake auslaufen + Setzling-Wachstum voranschreiten.
+    tickTreeAnims();
     // Schwert zielt zur Maus (jeden Frame neu, da Kamera mitläuft)
     const wm=screenToWorld(lastMouse.x, lastMouse.y);
     aimAngle=Math.atan2(wm.y-player.y, wm.x-player.x);
@@ -5211,34 +7231,55 @@
       if(near) activeInvChest = invChest;
     }
 
-    // Nacht-Gegner spawnen / bei Tag verschwinden
+    // Nacht-Gegner spawnen / bei Tag verschwinden — im SHOWCASE komplett aus.
     const cyc = gameTime % CYCLE;
     const night = cyc >= DAY;
     gatesClosed = night;                 // Tore schließen nachts
-    if(night){
+    if(!SHOWCASE && night){
       spawnTimer -= dt;
       if(spawnTimer<=0 && enemies.length<10){
         const roll=Math.random();
+        // In der ERSTEN Nacht (dayIndex 0) keine Tintengeister — würde ein Tintengeist gerollt, wird stattdessen ein Zombie gespawnt.
+        const dayIdx = Math.floor(gameTime / CYCLE);
+        const pickType = (candidate) => (dayIdx === 0 && candidate === "tintengeist") ? "zombie" : candidate;
         // Auf dem Friedhof: 50 % Untote / 15 % Stahlbetrachter / 17 % Zantling / 12 % Zombie / 6 % Tintengeist, sonst normaler Mix
+        // Zantling Lv. 2 spawnt hier NICHT — er kommt ausschließlich beim Zantling-Lager (fest 2 Stück beim Erzeugen).
         if(inGraveyard(player.x, player.y, 60)){
-          spawnEnemy(roll<0.50 ? "undead" : roll<0.65 ? "steelball" : roll<0.82 ? "zantling" : roll<0.94 ? "zombie" : "tintengeist");
+          spawnEnemy(pickType(roll<0.50 ? "undead" : roll<0.65 ? "steelball" : roll<0.82 ? "zantling" : roll<0.94 ? "zombie" : "tintengeist"));
         } else {
-          spawnEnemy(roll<0.49 ? "zantling" : roll<0.83 ? "zombie" : "tintengeist");
+          spawnEnemy(pickType(roll<0.49 ? "zantling" : roll<0.83 ? "zombie" : "tintengeist"));
         }
         spawnTimer=rand(1.4,2.8);
       }
-    } else if(enemies.length || projectiles.some(p=>!p.isArrow)){
-      clearEnemies();
+    } else if(enemies.length || projectiles.some(p=>!p.isArrow && !p.isPoison)){
+      // Tag: alle Nacht-Gegner + Projektile entfernen, ABER Zantling Lv. 2 überlebt (verbrennt nicht).
+      // Seine Gift-Salven (isPoison) sollen genauso am Leben bleiben wie Spieler-Pfeile.
+      for(let i=enemies.length-1; i>=0; i--){
+        if(enemies[i].type !== "zantling2"){
+          enemies[i].g.remove();
+          enemies.splice(i, 1);
+        }
+      }
+      for(let i=projectiles.length-1;i>=0;i--){
+        if(!projectiles[i].isArrow && !projectiles[i].isPoison){ projectiles[i].g.remove(); projectiles.splice(i,1); }
+      }
     }
-    // Hühner spawnen am Tag einzeln (max MAX_CHICKENS, knapp außerhalb Sichtfeld)
-    if(!night){
+    // Tag-Kreaturen spawnen — gemeinsamer Timer, doppelt so schnelle Rate wie zuvor.
+    // Pro Tick: 70 % Huhn, 30 % Kaninchen. Bei erreichtem Cap für die gewählte Species
+    // wird der Spawn übersprungen (kein Fallback auf die andere Art, damit die 70/30-Quote stimmt).
+    if(!SHOWCASE && !night){
       chickenSpawnTimer -= dt;
-      if(chickenSpawnTimer <= 0 && chickens.length < MAX_CHICKENS){
-        spawnChicken();                                              // Position wird selbst gesucht (Distanz 520–720)
-        chickenSpawnTimer = rand(10, 20);                            // einzelner Spawn alle 10–20 s
+      if(chickenSpawnTimer <= 0){
+        if(Math.random() < 0.7){
+          if(chickens.length < MAX_CHICKENS) spawnChicken();
+        } else {
+          if(rabbits.length  < MAX_RABBITS)  spawnRabbit();
+        }
+        chickenSpawnTimer = rand(5, 10);                             // vorher rand(10, 20) → doppelt so oft
       }
     }
     updateChickens(dt);
+    updateRabbits(dt);
 
     // Kristall-Tierchen: bei Einbruch der Dämmerung in den Wohnwagen, morgens wieder raus
     if(crystalDoor){
@@ -5331,6 +7372,15 @@
     // Gegner: zum Spieler laufen (mit Kollision an Stämmen) & beißen
     const burnPhase = cyc >= CYCLE - FADE;    // letzte 5 s der Nacht = Morgengrauen
     for(const e of enemies){
+      // Schild-Rückstoß: knockX/knockY werden pro Frame zur Position addiert und decayen exponentiell.
+      if(e.knockX || e.knockY){
+        const r = resolve(e.x + (e.knockX||0)*dt, e.y + (e.knockY||0)*dt, e.r);
+        e.x = r.nx; e.y = r.ny;
+        const decay = Math.pow(0.001, dt);                // sehr schnell abklingen (~99.9% pro s)
+        e.knockX = (e.knockX||0) * decay;
+        e.knockY = (e.knockY||0) * decay;
+        if(Math.abs(e.knockX) < 5 && Math.abs(e.knockY) < 5){ e.knockX = 0; e.knockY = 0; }
+      }
       const dx=player.x-e.x, dy=player.y-e.y, d=Math.hypot(dx,dy)||1;
       e.phase+=dt*9;
       if(e.ranged){                                        // Tintengeist: annähern (nie fliehen) & schießen
@@ -5338,9 +7388,64 @@
         e.shootCd-=dt;
         if(d<=340 && e.shootCd<=0){ shootInk(e); e.shootCd=1.3; }
       } else {                                             // Nahkämpfer
-        if(d>22){ const r=resolve(e.x+dx/d*e.speed*dt, e.y+dy/d*e.speed*dt, e.r); e.x=r.nx; e.y=r.ny; }
+        // Zantling Lv. 2: aktiv = im Sichtfeld des Spielers (Kamera-Ausschnitt VIEW.w × VIEW.h).
+        // Außerhalb der Kamera: kein Angriff, keine Bewegung, kein Biss.
+        // Aktiv-Verhalten: Wind-up (Crouch) → Sprung-Bogen → Landung, dazwischen Zulaufen.
+        if(e.type === "zantling2"){
+          e.active = Math.abs(dx) < VIEW.w/2 + 20 && Math.abs(dy) < VIEW.h/2 + 20;
+          if(!e.active){
+            // Sichtbar außerhalb: still stehen, Sprung abbrechen falls einer läuft.
+            e.crouching = false; e.jumping = false; e.jumpArcY = 0;
+          } else if(e.crouching){
+            // Anlauf-Phase: kurz ducken, dann losspringen.
+            e.crouchTime += dt;
+            if(e.crouchTime >= e.crouchDur){
+              e.crouching = false;
+              e.jumping = true;
+              e.jumpTime = 0;
+              e.jumpStartX = e.x; e.jumpStartY = e.y;
+              const jd = Math.hypot(player.x - e.x, player.y - e.y) || 1;
+              // Landet in der Nähe des Spielers (nicht direkt auf ihm), damit die Gift-Salve
+              // sichtbar fliegt und der Spieler noch eine Chance zum Ausweichen hat.
+              const jumpLen = Math.min(jd - 70, 440);
+              e.jumpTargetX = e.x + (player.x - e.x) / jd * jumpLen;
+              e.jumpTargetY = e.y + (player.y - e.y) / jd * jumpLen;
+            }
+          } else if(e.jumping){
+            // Aktiver Sprung: linear zum gemerkten Ziel + parabolischer Bogen (visuell).
+            e.jumpTime += dt;
+            const t = Math.min(1, e.jumpTime / e.jumpDur);
+            const nx = e.jumpStartX + (e.jumpTargetX - e.jumpStartX) * t;
+            const ny = e.jumpStartY + (e.jumpTargetY - e.jumpStartY) * t;
+            const r = resolve(nx, ny, e.r);
+            e.x = r.nx; e.y = r.ny;
+            // Bogen: 4·t·(1-t) hat Maximum 1 bei t=0.5 → Peak-Höhe = 34 px nach oben.
+            e.jumpArcY = -34 * 4 * t * (1 - t);
+            if(t >= 1){
+              e.jumping = false;
+              e.jumpArcY = 0;
+              e.jumpCd = rand(3, 5);
+              // Bei der Landung: 3 Giftschüsse gefächert zum Spieler.
+              shootZantlingPoison(e);
+            }
+          } else {
+            e.jumpCd -= dt;
+            if(e.jumpCd <= 0 && d > 60 && d < 680){
+              // Sprung ansagen → Anlauf-Crouch beginnt (danach löst Sprung aus).
+              e.crouching = true;
+              e.crouchTime = 0;
+            } else if(d > 22){
+              const r=resolve(e.x+dx/d*e.speed*dt, e.y+dy/d*e.speed*dt, e.r); e.x=r.nx; e.y=r.ny;
+            }
+          }
+        } else if(d>22){
+          const r=resolve(e.x+dx/d*e.speed*dt, e.y+dy/d*e.speed*dt, e.r); e.x=r.nx; e.y=r.ny;
+        }
         e.biteCd-=dt;
-        if(d<=24 && e.biteCd<=0){ damagePlayer(e.dmg); e.biteCd=1.0; }
+        // Zantling 2 beißt nur wenn aktiv (nicht außerhalb Sichtfeld, nicht während Wind-up).
+        if(d<=24 && e.biteCd<=0 && !(e.type === "zantling2" && (!e.active || e.crouching))){
+          damagePlayer(e.dmg); e.biteCd=1.0;
+        }
         // Zantlinge schlagen zusätzlich den Ghost, wenn er in Reichweite ist
         if(e.type === "zantling" && ghostCompanion.active){
           const gd = Math.hypot(ghostCompanion.x - e.x, ghostCompanion.y - e.y);
@@ -5357,7 +7462,7 @@
 
     // Schwert-/Kettensäge-Treffer: jeder Gegner einmal pro Schlag
     if(attack){
-      const isSpin = attack.type === "chainsaw_spin";
+      const isSpin = attack.type === "chainsaw_spin" || attack.type === "anker_spin" || attack.type === "axt_swing";
       const range =
         attack.type === "thrust" ? 74 :
         isSpin ? 82 : 58;
@@ -5370,7 +7475,15 @@
         if(d<=range){
           let a=Math.atan2(dy,dx)-aimAngle;
           a=Math.atan2(Math.sin(a), Math.cos(a));            // auf -π..π normieren
-          if(Math.abs(a)<=cone){ e.hp-=attack.dmg; attack.hit.add(e); if(e.hp<=0) registerKill(e.type); }
+          if(Math.abs(a)<=cone){
+            e.hp-=attack.dmg; attack.hit.add(e);
+            if(attack.knockback){                            // Schild-Schlag wirft Gegner ~200 Einheiten/s weg
+              const dd = d || 1;
+              e.knockX = (dx/dd) * 260;
+              e.knockY = (dy/dd) * 260;
+            }
+            if(e.hp<=0) registerKill(e.type);
+          }
         }
       }
       // Hühner sind ebenfalls angreifbar (gleiche Cone-/Range-Logik)
@@ -5380,7 +7493,70 @@
         if(d<=range){
           let a=Math.atan2(dy,dx)-aimAngle;
           a=Math.atan2(Math.sin(a), Math.cos(a));
-          if(Math.abs(a)<=cone){ c.hp-=attack.dmg; attack.hit.add(c); }
+          if(Math.abs(a)<=cone){
+            c.hp-=attack.dmg; attack.hit.add(c);
+            if(attack.knockback){
+              const dd = d || 1;
+              c.knockX = (dx/dd) * 260;
+              c.knockY = (dy/dd) * 260;
+            }
+          }
+        }
+      }
+      // Kaninchen: gleiche Cone-/Range-Logik, kein Drop.
+      for(const rb of rabbits){
+        if(attack.hit.has(rb)) continue;
+        const dx=rb.x-player.x, dy=rb.y-player.y, d=Math.hypot(dx,dy);
+        if(d<=range){
+          let a=Math.atan2(dy,dx)-aimAngle;
+          a=Math.atan2(Math.sin(a), Math.cos(a));
+          if(Math.abs(a)<=cone){
+            rb.hp-=attack.dmg; attack.hit.add(rb);
+          }
+        }
+      }
+      // Axt fällt Bäume: normale Bäume (5 Schläge → 3 Holz + 1 Setzling)
+      //                  Friedhofsbäume (5 Schläge → 1 Holz + 1 Friedhofs-Setzling)
+      // Ranken/rote Bäume haben keine choppable-Flag und werden nicht getroffen.
+      if(attack.type === "axt_swing"){
+        // Kopie iterieren, da fellTree() aus treeNodes entfernt.
+        const nearby = [];
+        for(const t of treeNodes){
+          if(!t.choppable || attack.hit.has(t)) continue;
+          const tx = t.x, ty = t.y;
+          const dx = tx - player.x, dy = ty - player.y, d = Math.hypot(dx, dy);
+          if(d <= range){
+            let a = Math.atan2(dy, dx) - aimAngle;
+            a = Math.atan2(Math.sin(a), Math.cos(a));
+            if(Math.abs(a) <= cone) nearby.push(t);
+          }
+        }
+        for(const t of nearby){
+          attack.hit.add(t);
+          t.hitsLeft = (t.hitsLeft || 5) - 1;
+          if(t.hitsLeft <= 0){
+            const type = t.choppable;
+            fellTree(t);
+            if(type === "normal"){
+              player.wood += 3;
+              player.normalSaplings += 1;
+            } else if(type === "graveyard"){
+              player.wood += 1;
+              player.graveSaplings += 1;
+            }
+            const h = document.getElementById("hint");
+            if(h){
+              h.textContent = type === "graveyard"
+                ? "🪵 +1 Holz  🌱 +1 Friedhofs-Setzling"
+                : "🪵 +3 Holz  🌱 +1 Setzling";
+              h.style.opacity = "1";
+              setTimeout(()=>h.style.opacity="0", 2000);
+            }
+          } else {
+            // Baum wackelt kurz — visuelles Feedback für den Treffer.
+            t.shakeUntil = gameTime + 0.28;
+            t.shakeStartTime = gameTime;
+          }
         }
       }
       attack.t += dt;
@@ -5393,6 +7569,10 @@
           } else if(attack.type === "chainsaw_spin"){
             player.chainsawCharge = Math.min(100, player.chainsawCharge + 5);
             updateChainsawBar();
+          } else if(attack.type === "anker_swing"){
+            // Anker-Balken: +20 % pro Treffer (min. ein Mob getroffen, egal wie viele)
+            player.ankerCharge = Math.min(100, player.ankerCharge + 20);
+            updateAnkerBar();
           }
         }
         attack = null;
@@ -5405,7 +7585,7 @@
       if(damaged) e.hpBarFill.setAttribute("width", (24 * Math.max(0, e.hp/e.maxHp)).toFixed(1));
     }
     // tote Gegner entfernen
-    // - Stahlbetrachter: 20 % Geister-Ei-Drop
+    // - Stahlbetrachter: 20 % Geister-Ei-Drop + 50 % Dunkles-Eisen-Drop (Verkaufswert 5 E)
     // - Tintengeist: 5 % Tinten-Essenz-Drop (Verkaufswert 5 E)
     for(let i=enemies.length-1;i>=0;i--){
       if(enemies[i].hp<=0){
@@ -5413,8 +7593,15 @@
         if(en.type === "steelball" && Math.random() < 0.20){
           dropGhostEgg(en.x, en.y);
         }
-        if(en.type === "tintengeist" && Math.random() < 0.05){
+        if(en.type === "steelball" && Math.random() < 0.50){
+          dropDarkIron(en.x, en.y);
+        }
+        if(en.type === "tintengeist" && Math.random() < 0.20){
           dropTintenEssenz(en.x, en.y);
+        }
+        // Untote lassen mit 1 % Wahrscheinlichkeit eine Axt fallen.
+        if(en.type === "undead" && Math.random() < 0.01){
+          dropAxt(en.x, en.y);
         }
         en.g.remove(); enemies.splice(i,1);
       }
@@ -5463,6 +7650,17 @@
               gone = true; break;
             }
           }
+          // Kaninchen ebenfalls treffbar (kein Drop bei Tod)
+          if(!gone) for(const rb of rabbits){
+            if(Math.hypot(p.x-rb.x, p.y-rb.y) < rb.r + 6){
+              rb.hp -= p.dmg;
+              if(p.isArmbrustBolt){
+                player.armbrustCharge = Math.min(100, player.armbrustCharge + 10);
+                updateArmbrustBar();
+              }
+              gone = true; break;
+            }
+          }
         }
       } else if(p.isGhostBullet){
         if(!gone){
@@ -5474,6 +7672,16 @@
               gone = true; break;
             }
           }
+        }
+      } else if(p.isPoison){
+        // Zantling-Giftschuss: kein Sofort-Schaden, aber DoT-Stack (5 s, 3 DMG/s).
+        if(!gone && Math.hypot(p.x-player.x,p.y-player.y) < player.r+6){
+          player.poisonStacks.push({ expires: gameTime + 5 });
+          gone = true;
+        }
+        if(!gone && ghostCompanion.active && Math.hypot(p.x-ghostCompanion.x, p.y-ghostCompanion.y) < 12){
+          ghostCompanion.hp = Math.max(0, ghostCompanion.hp - 6);
+          gone = true;
         }
       } else {
         if(!gone && Math.hypot(p.x-player.x,p.y-player.y) < player.r+6){ damagePlayer(10); gone=true; }
@@ -5496,15 +7704,24 @@
         p.g.setAttribute("transform", `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`);
       }
     }
+    // Gift-Ticker: aktive Stacks aufaddieren (jeder Stack = 3 DMG/s über 5 s).
+    if(player.poisonStacks.length){
+      for(let i = player.poisonStacks.length - 1; i >= 0; i--){
+        if(player.poisonStacks[i].expires <= gameTime) player.poisonStacks.splice(i, 1);
+      }
+      if(player.poisonStacks.length) damagePlayer(3 * player.poisonStacks.length * dt);
+    }
     let vx=0,vy=0;
     if(keys.up)vy-=1; if(keys.down)vy+=1;
     if(keys.left){vx-=1; player.dir=-1;} if(keys.right){vx+=1; player.dir=1;}
     const len=Math.hypot(vx,vy); player.moving=len>0;
     if(len>0){
       vx/=len; vy/=len;
-      const r=resolve(player.x+vx*player.speed*dt, player.y+vy*player.speed*dt);
+      const spd = player.speed * (isGreenEyeActive() ? 2 : 1);
+      const r=resolve(player.x+vx*spd*dt, player.y+vy*spd*dt);
       player.x=r.nx; player.y=r.ny; player.walk+=dt*12;
     }
+    updateHitboxOverlay();
     // Explored-Tracking für die Karte
     if(!player.visitedVillage && inVillageArea(player.x, player.y)) player.visitedVillage = true;
     if(!player.visitedGraveyard && inGraveyard(player.x, player.y, 40)) player.visitedGraveyard = true;
@@ -5523,18 +7740,26 @@
     if(hint>0){ hint-=dt; if(hint<=0) document.getElementById("hint").style.opacity="0"; }
   }
   function render(){
-    const bob = player.moving ? Math.sin(player.walk)*1.6 : 0;
-    pBody.setAttribute("transform", `translate(0 ${bob})`);
+    // Player-Skin je nach zuletzt gelaufener Richtung umschalten (L/R).
+    const facingLeft = player.dir < 0;
+    playerSkinL.style.display = facingLeft ? "" : "none";
+    playerSkinR.style.display = facingLeft ? "none" : "";
 
     // Schwert / Kettensäge nur beim Angriff sichtbar
     if(attack){
       const isChainsawSlash = attack.type === "chainsaw_slash";
       const isChainsawSpin  = attack.type === "chainsaw_spin";
       const isChainsaw = isChainsawSlash || isChainsawSpin;
+      const isSchild = attack.type === "schild_swing";
+      const isAnker  = attack.type === "anker_swing" || attack.type === "anker_spin";
+      const isAxt    = attack.type === "axt_swing";
       const slashing = attack.type === "slash" || isChainsawSlash;
       // Alles erst mal ausblenden — wir zeigen das Passende gleich wieder ein
       swordBack.style.display = "none"; swordFront.style.display = "none"; chainsawSprite.style.display = "none";
-      if(isChainsawSpin){
+      if(isSchild || isAnker || isAxt){
+        // Kein Schwert/Kettensägen-Sprite beim Schild-/Anker-/Axt-Schlag — Sprite unten separat gerendert.
+        chainsawTrail.style.display = "none";
+      } else if(isChainsawSpin){
         // Voller 360°-Kreisschwung mit Kettensäge + blauer Schweif (Arc)
         chainsawSprite.style.display = "";
         const p = attack.t / attack.dur;
@@ -5578,6 +7803,51 @@
       const ang = aimAngle * 180 / Math.PI;
       armbrustHeld.setAttribute("transform", `rotate(${ang.toFixed(1)})`);
     }
+    // Schild-Stoß-Animation: Schild rotiert in Mausrichtung und fährt per Sinuskurve vor & zurück (Stoß)
+    if(attack && attack.type === "schild_swing"){
+      const ang = aimAngle * 180 / Math.PI;
+      const p = attack.t / attack.dur;
+      const fwd = 6 + Math.sin(p * Math.PI) * 24;        // 6 → 30 → 6 (Stachel schießt nach vorne und zurück)
+      schildHeld.setAttribute("transform", `rotate(${ang.toFixed(1)}) translate(${fwd.toFixed(1)} 0)`);
+      schildHeld.style.display = "";
+    } else if(schildHeld.style.display !== "none"){
+      schildHeld.style.display = "none";
+    }
+
+    // Anker-Schlag: 180°-Schwung wie Schwert-Slash — nur Rotation um Spielerhand.
+    // Anker-Spin: 360°-Kreisschwung wie Kettensäge, roter Trail.
+    if(attack && attack.type === "anker_swing"){
+      const p = attack.t / attack.dur;
+      const ang = (aimAngle + (-Math.PI/2 + Math.PI * p)) * 180 / Math.PI;   // −90° → +90°
+      ankerHeld.setAttribute("transform", `rotate(${ang.toFixed(1)}) scale(2.736)`);
+      ankerHeld.style.display = "";
+    } else if(attack && attack.type === "anker_spin"){
+      const p = attack.t / attack.dur;
+      const ang = attack.startAngle + p * Math.PI * 2;
+      ankerHeld.setAttribute("transform", `rotate(${(ang*180/Math.PI).toFixed(1)}) scale(2.736)`);
+      ankerHeld.style.display = "";
+      // Roter Trail (Path-Arc) analog zum blauen chainsawTrail
+      ankerTrail.style.display = "";
+      const r = 55, startAng = attack.startAngle;
+      const x0 = r * Math.cos(startAng),   y0 = r * Math.sin(startAng);
+      const x1 = r * Math.cos(ang),        y1 = r * Math.sin(ang);
+      const largeArc = p >= 0.5 ? 1 : 0;
+      ankerTrail.setAttribute("d",
+        `M ${x0.toFixed(1)} ${y0.toFixed(1)} A ${r} ${r} 0 ${largeArc} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`);
+    } else {
+      if(ankerHeld.style.display !== "none") ankerHeld.style.display = "none";
+      if(ankerTrail.style.display !== "none") ankerTrail.style.display = "none";
+    }
+
+    // Axt-Schlag: 360°-Kreisschwung — startet bei aimAngle, dreht in umgekehrter Richtung.
+    if(attack && attack.type === "axt_swing"){
+      const p = attack.t / attack.dur;
+      const ang = attack.startAngle - p * Math.PI * 2;
+      axtHeld.setAttribute("transform", `rotate(${(ang*180/Math.PI).toFixed(1)}) scale(2.2)`);
+      axtHeld.style.display = "";
+    } else if(axtHeld.style.display !== "none"){
+      axtHeld.style.display = "none";
+    }
 
     // Bogen sichtbar beim Zielen; Sehne und Pfeil werden beim Aufziehen zurückgezogen
     if(bowCharge){
@@ -5616,6 +7886,19 @@
     }
 
     pg.setAttribute("transform", `translate(${player.x} ${player.y})`);
+    // Fade-Logik: Bäume + 4 Himmelsobjekt-Statuen werden halbtransparent, wenn der Spieler
+    // hinter (nördlich) und im X-Bereich der Krone/des Bildes steht.
+    for(const t of treeNodes){
+      if(!t.fadeable) continue;
+      const dx = Math.abs(player.x - t.x);
+      const dyUp = t.y - player.y;                       // >0 wenn Spieler nördlich von t.y (hinter)
+      const showThrough = dyUp > 0 && dyUp < t.fadeH && dx < t.fadeR;
+      const targetOpacity = showThrough ? "0.4" : "1";
+      if(t.fadeNode._lastOpacity !== targetOpacity){
+        t.fadeNode.style.opacity = targetOpacity;
+        t.fadeNode._lastOpacity = targetOpacity;
+      }
+    }
     depthSort();
 
     // Gegner zeichnen (wackelnde Beine bei Zantlingen, Brand-Flackern bei Zombies)
@@ -5631,6 +7914,26 @@
         const dx=player.x-e.x, dy=player.y-e.y, dd=Math.hypot(dx,dy)||1;
         e.pupil.setAttribute("cx",(dx/dd*2.5).toFixed(1));
         e.pupil.setAttribute("cy",(dy/dd*2.5).toFixed(1));
+      }
+      // Zantling Lv. 2 Sprung-Animation:
+      //  - Wind-up (crouching): vertikal stauchen (Y-Scale < 1) — Kreatur "duckt sich".
+      //  - Sprung: vertikaler Bogen-Offset (jumpArcY) hebt den Sprite an, Beine leicht angehoben.
+      if(e.type === "zantling2"){
+        let dy = 0;
+        let sy = 1;
+        if(e.crouching){
+          const tc = Math.min(1, e.crouchTime / e.crouchDur);
+          sy = 1 - 0.28 * tc;             // duckt sich auf 72 % Höhe
+        } else if(e.jumping){
+          dy = e.jumpArcY;                 // parabolischer Bogen (bis -34 px)
+          // Beine leicht anziehen während des Flugs
+          if(e.legL){ e.legL.setAttribute("y2", 30); e.legR.setAttribute("y2", 30); }
+        } else {
+          if(e.legL){ e.legL.setAttribute("y2", 42); e.legR.setAttribute("y2", 42); }
+        }
+        const bob = e.y - Math.abs(w)*0.3 + dy;
+        e.g.setAttribute("transform", `translate(${e.x.toFixed(1)} ${bob.toFixed(1)}) scale(1 ${sy.toFixed(3)})`);
+        continue;
       }
       e.g.setAttribute("transform", `translate(${e.x.toFixed(1)} ${(e.y-Math.abs(w)*0.3).toFixed(1)})`);
     }
@@ -5669,8 +7972,29 @@
     acc+=dt; while(acc>=STEP){ update(STEP); acc-=STEP; } render();
     requestAnimationFrame(frame);
   }
+  renderSlot4();          // Schild mit Stachel in Slot 4 rendern (Start-Ausrüstung)
+  renderSlot3();          // Grünes Auge in Slot 3 rendern (nur SHOWCASE)
   equipSlot(1);           // aktive Waffe = Schwert (kein Start-Bonus für Armbrust/Spiritbox)
-  requestAnimationFrame(frame);
+  // Spielstart-Funktion: Menü ausblenden, Zeit neu takten, Game-Loop starten.
+  const startGameLoop = () => {
+    document.getElementById("startMenu").style.display = "none";
+    last = performance.now();
+    requestAnimationFrame(frame);
+  };
+  // Auto-Start nach Modus-Wechsel per URL-Parameter → Menü überspringen
+  if(AUTOSTART){ startGameLoop(); }
+  else {
+    // "Neues Spiel starten": startet den aktuellen Modus (falls Normal-Modus) oder wechselt in Normal
+    document.getElementById("startNewGameBtn").addEventListener("click", () => {
+      if(SHOWCASE) window.location.href = window.location.pathname + "?autostart=1";
+      else startGameLoop();
+    });
+    // "Strukturen-Welt": startet Showcase (falls Showcase-Modus) oder wechselt dorthin
+    document.getElementById("showcaseBtn").addEventListener("click", () => {
+      if(!SHOWCASE) window.location.href = window.location.pathname + "?showcase=1&autostart=1";
+      else startGameLoop();
+    });
+  }
 })();
 </script>
 </body>

@@ -104,7 +104,24 @@ Ein SVG-basiertes 2D-Arcade-Spiel (Wald-Setting), komplett in einer einzigen
   (mangels Heiler).
 
 ## Offene Punkte / Nächste Schritte
-- [ ] Optional: Git-Versionskontrolle einrichten (`git init`).
+- [x] Git-Versionskontrolle einrichten — **erledigt 2026-07-19**. Repo:
+  https://github.com/lesyayu/victors_wald_spiel , live via GitHub Pages:
+  https://lesyayu.github.io/victors_wald_spiel/ (Commit-E-Mail = noreply,
+  echte Adresse geschützt).
+- [ ] **Touch-Steuerung für iPad/Android-Browser** (Voraussetzung für alle
+  mobilen Geräte). Aktuell ist die Steuerung reine Tastatur+Maus → auf
+  Tablets/Handys **nicht spielbar**. Zu bauen (alles in derselben `index.html`,
+  keine eigene Version nötig):
+  - Virtueller Joystick unten links → schreibt in dasselbe `keys{}`-Objekt
+    (`up/down/left/right`, `index.html:4707`).
+  - On-Screen-Buttons unten rechts: Angriff, Interagieren (E), Slots 1–4.
+  - Zielen per Finger → Touch-Position in `lastMouse` statt Maus (`index.html:4771`).
+  - Angriff/Bogen: Touch-Events zusätzlich zu `mousedown/mouseup`
+    (`index.html:4786`, `:4843`).
+- [ ] **Android-App (optional, später).** Nicht schwer — Webseite mit
+  Capacitor/Cordova oder als PWA/TWA verpacken. Spielcode bleibt unverändert.
+  Setzt die Touch-Steuerung oben voraus. Android-Browser läuft schon, sobald
+  Touch-Steuerung da ist (dann keine separate App nötig).
 - [ ] Ggf. weitere Sounds (Treffer, Kauf, Erz-Pickup, Tag/Nacht).
 - [ ] Weitere Waffen für Slot 3/4 (der Cookie-Slot ist single-use).
 - [ ] Ggf. mehr Ambient-Objekte auf der größeren Karte.
