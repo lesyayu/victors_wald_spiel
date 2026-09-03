@@ -20,7 +20,19 @@ Ein SVG-basiertes 2D-Arcade-Spiel (Wald-Setting), komplett in einer einzigen
   Verwendung, zugehöriger Code entfernt).
 - `project_details.md` — dieses Übergabe-Dokument.
 
-## Aktueller Stand
+## Aktueller Stand (Stand 2026-09-01, kurz gefasst)
+
+**Wichtig für neue Session** (bevor irgendwas an Gegnern angefasst wird):
+- **Gegner-Spawn-Code** in `index.html:13586` ist EXAKT der Post-Skinwalker-
+  Stand: `spawnTimer = rand(1.4, 2.8)`, `enemies.length<10`, Skinwalker-Rudel
+  1–3, Verteilungen wie in Session-Historie 2026-09-01 dokumentiert. **Nicht
+  ohne konkrete User-Anweisung ändern** — mehrere Änderungsversuche wurden
+  vom User zurückgerollt.
+- **Kein Revolver** mehr im Code (siehe verworfene Änderungen unten).
+
+---
+
+
 
 ### Karte & Welt
 - `WORLD = { w: 3200, h: 2400 }`, `BORDER = 80` (Bergmauer rundum).
@@ -127,6 +139,82 @@ Ein SVG-basiertes 2D-Arcade-Spiel (Wald-Setting), komplett in einer einzigen
 - [ ] Ggf. mehr Ambient-Objekte auf der größeren Karte.
 
 ## Session-Historie
+
+### 2026-09-01
+Sehr lange Session mit vielen Struktur- und Balance-Änderungen. Zusammenfassung
+in Bereichen — nur die **aktiv im Code verbliebenen** Sachen, entfernte
+Zwischenversuche unten in „Verworfen".
+
+**Karte / Welt-Strukturen**
+- **Verlassener Bauernhof** als neue Area-2-Truhen-Struktur:
+  Funktion `verlassenerBauernhof(x, y)` (`index.html:~3256`). Bild
+  `Fertige Bilder/Verlassener_Bauernhof_nobg.png` (878×402, weißer Hintergrund
+  entfernt via globalem PowerShell-Skript). Enthält Scheune (goldene Truhe
+  davor mit `baseY = py(395)+1` → rendert vor der Scheune), Acker mit 8
+  Karotten/Zwiebeln (50/50), Zaun (Hitbox-Wand) und kleine Ellipse mit
+  zufälligem `makeOreDrop`-Item.
+- **Insel-See** (`pushIslandLake` in `index.html:~1399`) — See mit Insel in
+  der Mitte und Holzbrücke vom Nordufer, goldene Truhe auf der Insel.
+  `customWaterSolids`-Ring lässt die Insel + den Brücken-Korridor frei
+  (`r=35` alle Kreise = 70 Durchmesser).
+- **Area-2-Chest-Verteilung**: 10–12 Truhen-Strukturen pro Welt (zufällig
+  50/50 zwischen Zantling-Lager und Insel-See; Bauernhof kam später als 3.
+  Typ mit Drittel-Wahrscheinlichkeit — verifizieren dass diese Split-Variable
+  noch stimmt: `a2IslandTarget`, `a2ZantlingTarget`, `a2BauernhofTarget` in
+  `index.html:~1440`).
+- **Manticor-Steinstatue** als neue Area-2-Item-Struktur:
+  `manticorStructure(x, y, s)` (`index.html:~2293`). Grauer Stein-Manticor
+  mit Löwenkörper, Skorpion-Schwanz, menschlichem Gesicht, kein Schatten,
+  Moosflecken. 2 Loot-Kreise wie Steinstatue. Auch in SHOWCASE-Item-Reihe
+  als `chestAt(14)` bzw. `chestAt(7)`.
+- **Wohnwagen-Spawn** mit **dreistufigem Fallback**
+  (`index.html:5064`-Bereich) — muss immer greifen, notfalls fest bei
+  `(AREA1_MAX_X/2, WORLD.h*0.25)`.
+
+**Gegner-Spawn (WICHTIG — zurück auf den Skinwalker-Stand!)**
+- Aktueller Code in `index.html:13586`. **Cap 10** gleichzeitig lebend,
+  `spawnTimer = rand(1.4, 2.8)` s, kein Nacht-Ziel-Cap.
+- **Verteilung** (unverändert seit Skinwalker):
+  - Friedhof: 50 % Untote · 15 % Stahlbetrachter · 17 % Zantling · 12 %
+    Zombie · 6 % Tintengeist.
+  - **Area 2**: 15 % Skinwalker (Rudel 1–3) · 15 % Zantling · 20 %
+    Zantling Lv.2 · 20 % Tintengeist · 30 % Zombie.
+  - Area 1 (kein Friedhof): 49 % Zantling · 34 % Zombie · 17 %
+    Tintengeist (Nacht 1: Tintengeist → Zombie).
+- **Nicht mehr anfassen ohne konkrete User-Anweisung.** Mehrere Zwischen-
+  Versuche mit `nightSpawnTarget` / `wasNight` / Cap-Bump haben den Spawn
+  kaputt gemacht — auf User-Feedback wieder auf diesen Stand zurückgesetzt.
+
+**Karten-Marker**
+- **Wohnung** wird jetzt schon angezeigt, sobald der Spieler die zugehörige
+  Karten-Zelle entdeckt hat (nicht nur bei `visitedWohnung/knowsWohnung/
+  wohnungUnlocked`). Siehe `index.html:~11601`.
+- **Todesstellen-Marker**: `deathMark = { x, y, time }` wird in `die()`
+  gesetzt, 4 min (`DEATH_MARK_DURATION = 240`) lang auf der Karte als roter
+  Totenkopf gezeichnet (`index.html:~6833`, `renderMapUI` `~11619`).
+
+**UI**
+- **Inventar-Fenster** (schwarze Truhe → E) scrollbar bei vielen Items
+  (`#inventoryUI .ibox { max-height:82vh; }`, innerer `.iscroll` mit
+  Custom-Scrollbar, `index.html:154`+).
+
+**Weltinit**
+- **Ausleitungen des Bauernhofs** — Hitboxen für Scheune und Zaun mit
+  Grünem-Auge-Tool feinjustiert (aktueller Stand: Scheune 30 niedriger + 17
+  dünner mit zusätzlichem `-5 x, -15 y`; Zaun `+15 x, w -= 10`).
+
+**Regen**
+- Intervall auf **3–6 Tage** angepasst (vorher 3–8), `index.html:~13120`.
+
+**Verworfene / zurückgerollte Änderungen (nicht mehr im Code)**
+- **Revolver-Waffe** — komplett wieder entfernt. Auf User-Anweisung
+  („Mache den Code so wie vor der einführung der Revolver"). Weder Player-
+  State, noch Slot-Icon, noch Shop-Angebot, noch HUD, noch R-Taste, noch
+  golden-chest 50/50 — alles zurück. Search-Verifikation: `grep -i
+  "revolver"` in `index.html` = 0 Treffer.
+- Diverse Spawn-Zahl-Experimente (30–40 hard-cap pro Nacht, 50–70 pro
+  Nacht, `wasNight`-Reset, dayIdx-abhängige Caps). **Alle rausgenommen** —
+  Spawn-Code steht wie oben beschrieben.
 
 ### 2026-07-07
 Riesen-Session mit vielen Features. Grobe Chronologie:

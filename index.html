@@ -103,20 +103,20 @@
   #shopUI { position:fixed; inset:0; z-index:20; display:none;
     align-items:center; justify-content:center; background:#2a1c10; overflow:hidden; }
   #shopBg { position:absolute; inset:0; width:100%; height:100%; z-index:0; pointer-events:none; }
-  #shopUI .sbox { position:relative; z-index:1; text-align:center; color:#eef2f6;
+  #shopUI .sbox, #supermarktUI .sbox, #gunsmithUI .sbox { position:relative; z-index:1; text-align:center; color:#eef2f6;
     width:min(720px, 96vw); background:rgba(24,28,36,.94); border:1px solid rgba(180,200,230,.25);
     padding:28px 28px; border-radius:20px; box-shadow:0 20px 60px rgba(0,0,0,.6); }
-  #shopUI .stitle { font-size:24px; font-weight:800; margin-bottom:18px; }
-  #shopUI .soffers { display:flex; gap:16px; justify-content:center; align-items:stretch; margin-bottom:10px; }
-  #shopUI .soffer { flex:1; display:flex; flex-direction:column; }
-  #shopUI .sitem { display:flex; flex-direction:column; align-items:center; gap:8px; text-align:center; flex:1;
+  #shopUI .stitle, #supermarktUI .stitle, #gunsmithUI .stitle { font-size:24px; font-weight:800; margin-bottom:18px; }
+  #shopUI .soffers, #supermarktUI .soffers, #gunsmithUI .soffers { display:flex; gap:16px; justify-content:center; align-items:stretch; margin-bottom:10px; }
+  #shopUI .soffer, #supermarktUI .soffer, #gunsmithUI .soffer { flex:1 1 0; min-width:0; display:flex; flex-direction:column; }
+  #shopUI .sitem, #supermarktUI .sitem, #gunsmithUI .sitem { display:flex; flex-direction:column; align-items:center; gap:8px; text-align:center; flex:1;
     background:rgba(255,255,255,.06); border-radius:12px; padding:16px 18px; margin-bottom:10px; }
-  #shopUI .sinfo { text-align:center; min-height:88px; display:flex; flex-direction:column;
+  #shopUI .sinfo, #supermarktUI .sinfo, #gunsmithUI .sinfo { text-align:center; min-height:88px; display:flex; flex-direction:column;
     justify-content:center; gap:8px; padding:8px 0 12px; }
-  #shopUI .sname { font-weight:700; font-size:18px; line-height:1.3; }
-  #shopUI .sdesc { font-size:13px; opacity:.8; line-height:1.4; }
-  #shopUI .sprice { font-weight:800; color:#ffd86b; font-size:16px; white-space:nowrap; }
-  #shopUI button { font-size:15px; font-weight:700; color:#fff; cursor:pointer;
+  #shopUI .sname, #supermarktUI .sname, #gunsmithUI .sname { font-weight:700; font-size:18px; line-height:1.3; }
+  #shopUI .sdesc, #supermarktUI .sdesc, #gunsmithUI .sdesc { font-size:13px; opacity:.8; line-height:1.4; }
+  #shopUI .sprice, #supermarktUI .sprice, #gunsmithUI .sprice { font-weight:800; color:#ffd86b; font-size:16px; white-space:nowrap; }
+  #shopUI button, #supermarktUI button, #gunsmithUI button { font-size:15px; font-weight:700; color:#fff; cursor:pointer;
     border:none; border-radius:11px; padding:11px 20px; margin:4px; }
   #buyHelmBtn { background:linear-gradient(90deg,#3f9a4f,#4fb060); }
   #buyHelmBtn:disabled { background:#556; cursor:default; opacity:.7; }
@@ -125,8 +125,19 @@
   #buyArrowsBtn { background:linear-gradient(90deg,#8b5a2b,#c9b791); color:#241810; }
   #buyMapBtn { background:linear-gradient(90deg,#5a5d62,#8a8d92); color:#f0f2f5; }
   #buyMapBtn:disabled { background:#4a4d52; cursor:default; opacity:.65; }
-  #closeShopBtn { background:rgba(255,255,255,.14); }
-  #shopUI .smsg { min-height:18px; font-size:13px; margin:6px 0; color:#ffd86b; }
+  #closeShopBtn, #smClose { background:rgba(255,255,255,.14); }
+  #shopUI .smsg, #supermarktUI .smsg, #gunsmithUI .smsg { min-height:18px; font-size:13px; margin:6px 0; color:#ffd86b; }
+  /* Supermarkt-Kauf-Buttons — gleicher grüner Look wie im Goonhausen-Shop. */
+  #smBuyLunch, #smBuyMap, #smBuyWaldHelm, #smBuyLocWald, #smBuyLocClock {
+    background:linear-gradient(90deg,#3f9a4f,#4fb060); }
+  /* Gunsmith-Kauf-Buttons — grauer Look (Waffen/Militär statt Supermarkt-Grün). */
+  #gunBuyArrows, #gunBuyBullets, #gunBuyArmbrust {
+    background:linear-gradient(90deg,#5a5d62,#8a8d92); color:#f0f2f5; }
+  #gunBuyArrows:disabled, #gunBuyBullets:disabled, #gunBuyArmbrust:disabled {
+    background:#4a4d52; cursor:default; opacity:.65; }
+  #gunClose { background:rgba(255,255,255,.14); }
+  #smBuyLunch:disabled, #smBuyMap:disabled, #smBuyWaldHelm:disabled,
+  #smBuyLocWald:disabled, #smBuyLocClock:disabled { background:#556; cursor:default; opacity:.7; }
   /* Baummarkt-Shop nutzt dieselben .sbox/.soffer/.sitem/.sinfo-Klassen wie #shopUI. */
   #baummarktShopUI { position:fixed; inset:0; z-index:20; display:none;
     align-items:center; justify-content:center; background:#1a2a12; overflow:hidden; }
@@ -758,6 +769,142 @@
     </div>
   </div>
 
+  <!-- Sömked-Supermarkt: eigener Shop mit 5 Angeboten. Nutzt dasselbe Layout wie der Goonhausen-Shop
+       (Bild-Hintergrund + .sbox/.soffer/.sitem-Struktur, geteilte CSS-Klassen). -->
+  <div id="supermarktUI" style="position:fixed; inset:0; z-index:22; display:none;
+       align-items:center; justify-content:center; background:#c8e4f0; overflow:hidden;">
+    <img id="supermarktBg" src="Fertige Bilder/Supermarkt_Soemked_bg.png"
+         style="position:absolute; inset:0; width:100%; height:100%; z-index:0; pointer-events:none;
+                object-fit:contain; object-position:center;" alt="">
+    <div class="sbox">
+      <div class="stitle">🛒 Sömked Supermarkt</div>
+      <div class="soffers">
+        <div class="soffer">
+          <div class="sitem">
+            <div class="sinfo"><div class="sname">Lunchbox</div><div class="sdesc">+5 HP · Slot 5</div></div>
+            <svg width="56" height="48" viewBox="-16 -12 32 24" style="flex:none">
+              <rect x="-14" y="-8" width="28" height="16" rx="3" fill="#f4a63a" stroke="#8b5a20" stroke-width="1.4"/>
+              <rect x="-14" y="-8" width="28" height="3" fill="#8b5a20"/>
+              <rect x="-2" y="-11" width="4" height="3" fill="#c98b2f" stroke="#8b5a20" stroke-width=".7"/>
+            </svg>
+            <div class="sprice">5 E</div>
+          </div>
+          <button id="smBuyLunch">Kaufen (5 E)</button>
+        </div>
+        <div class="soffer">
+          <div class="sitem">
+            <div class="sinfo"><div class="sname">Karte</div><div class="sdesc">Weltübersicht · M</div></div>
+            <svg width="56" height="48" viewBox="-24 -18 48 36" style="flex:none">
+              <path d="M -20 -12 L -4 -14 L 4 -12 L 20 -14 L 20 12 L 4 14 L -4 12 L -20 14 Z" fill="#e8dbb0" stroke="#5c3a1a" stroke-width="1.5"/>
+              <line x1="-4" y1="-14" x2="-4" y2="12" stroke="#5c3a1a" stroke-width=".8"/>
+              <line x1="4" y1="-12" x2="4" y2="14" stroke="#5c3a1a" stroke-width=".8"/>
+              <circle cx="10" cy="6" r="1.5" fill="#c94040"/>
+            </svg>
+            <div class="sprice">15 E</div>
+          </div>
+          <button id="smBuyMap">Kaufen (15 E)</button>
+        </div>
+        <div class="soffer">
+          <div class="sitem">
+            <div class="sinfo"><div class="sname">Waldkristallhelm</div><div class="sdesc">Verstehen der Waldtierchen</div></div>
+            <svg width="56" height="52" viewBox="-20 -28 40 44" style="flex:none">
+              <path d="M -15 -3 A 15 16 0 0 1 15 -3 Z" fill="#2c8f47" stroke="#1e5a2a" stroke-width="2"/>
+              <rect x="-15" y="-4" width="30" height="5" rx="2" fill="#1e5a2a"/>
+              <polygon points="-11,-15 -6,-15 -8,-24" fill="#3fbf5f" stroke="#1e5a2a" stroke-width="1"/>
+              <polygon points="6,-15 11,-15 8,-24" fill="#3fbf5f" stroke="#1e5a2a" stroke-width="1"/>
+              <polygon points="-3,-15 3,-15 0,-28" fill="#3fbf5f" stroke="#1e5a2a" stroke-width="1.2"/>
+              <polygon points="-3,-15 0,-28 0,-15" fill="#8fe89a" opacity=".7"/>
+            </svg>
+            <div class="sprice">50 E</div>
+          </div>
+          <button id="smBuyWaldHelm">Kaufen (50 E)</button>
+        </div>
+        <div class="soffer">
+          <div class="sitem">
+            <div class="sinfo"><div class="sname">Waldtierchen-Location</div><div class="sdesc">Wohnwagen in Area 1</div></div>
+            <svg width="56" height="52" viewBox="-16 -20 32 40" style="flex:none">
+              <circle cx="0" cy="-4" r="10" fill="#c9b791" stroke="#5c3a1a" stroke-width="1.4"/>
+              <line x1="0" y1="-12" x2="0" y2="4" stroke="#c94040" stroke-width="1.6"/>
+              <line x1="-8" y1="-4" x2="8" y2="-4" stroke="#5c3a1a" stroke-width=".8"/>
+              <path d="M 0 8 L -4 16 L 4 16 Z" fill="#5c3a1a"/>
+            </svg>
+            <div class="sprice">50 E</div>
+          </div>
+          <button id="smBuyLocWald">Kaufen (50 E)</button>
+        </div>
+        <div class="soffer">
+          <div class="sitem">
+            <div class="sinfo"><div class="sname">Uhr-Location</div><div class="sdesc">Zeigt die Uhr auf der Karte</div></div>
+            <svg width="56" height="52" viewBox="-16 -18 32 36" style="flex:none">
+              <circle cx="0" cy="0" r="12" fill="#f4e3c0" stroke="#5c3a1a" stroke-width="1.6"/>
+              <line x1="0" y1="-8" x2="0" y2="0" stroke="#3a2a1a" stroke-width="1.4"/>
+              <line x1="0" y1="0" x2="6" y2="2" stroke="#3a2a1a" stroke-width="1.2"/>
+              <circle cx="0" cy="0" r="1.2" fill="#3a2a1a"/>
+              <circle cx="0" cy="-8" r=".8" fill="#3a2a1a"/>
+              <circle cx="8" cy="0" r=".8" fill="#3a2a1a"/>
+              <circle cx="0" cy="8" r=".8" fill="#3a2a1a"/>
+              <circle cx="-8" cy="0" r=".8" fill="#3a2a1a"/>
+            </svg>
+            <div class="sprice">70 E</div>
+          </div>
+          <button id="smBuyLocClock">Kaufen (70 E)</button>
+        </div>
+      </div>
+      <div class="smsg" id="smMsg"></div>
+      <button id="smClose">Schließen (Esc)</button>
+    </div>
+  </div>
+
+  <!-- Sömked-Gunsmith: Pfeile, Patronen, Armbrust. Nutzt dieselben .sbox/.soffer/.sitem-Klassen. -->
+  <div id="gunsmithUI" style="position:fixed; inset:0; z-index:22; display:none;
+       align-items:center; justify-content:center; background:#241812; overflow:hidden;">
+    <div class="sbox">
+      <div class="stitle">🔫 Sömked Gunsmith</div>
+      <div class="soffers">
+        <div class="soffer">
+          <div class="sitem">
+            <div class="sinfo"><div class="sname">15 Pfeile</div><div class="sdesc">Für Bogen & Armbrust</div></div>
+            <svg width="56" height="52" viewBox="-16 -18 32 36" style="flex:none">
+              <line x1="-12" y1="14" x2="12" y2="-14" stroke="#8b5a2b" stroke-width="2"/>
+              <polygon points="12,-14 8,-10 12,-6" fill="#c8c8c8" stroke="#3a3a3a" stroke-width=".8"/>
+              <polygon points="-12,14 -8,10 -14,12" fill="#f4e3c0" stroke="#5c3a1a" stroke-width=".7"/>
+            </svg>
+            <div class="sprice">10 E</div>
+          </div>
+          <button id="gunBuyArrows">Kaufen (10 E)</button>
+        </div>
+        <div class="soffer">
+          <div class="sitem">
+            <div class="sinfo"><div class="sname">12 Patronen</div><div class="sdesc">Reserve für Revolver</div></div>
+            <svg width="56" height="52" viewBox="-16 -18 32 36" style="flex:none">
+              <rect x="-4" y="-12" width="8" height="18" rx="1" fill="#d4a94a" stroke="#7a5a20" stroke-width=".8"/>
+              <path d="M -4 -12 Q 0 -18 4 -12 Z" fill="#b08a3a" stroke="#7a5a20" stroke-width=".8"/>
+              <rect x="-5" y="6" width="10" height="4" rx="1" fill="#a06a2a" stroke="#5c3a1a" stroke-width=".7"/>
+            </svg>
+            <div class="sprice">20 E</div>
+          </div>
+          <button id="gunBuyBullets">Kaufen (20 E)</button>
+        </div>
+        <div class="soffer">
+          <div class="sitem">
+            <div class="sinfo"><div class="sname">Armbrust</div><div class="sdesc">Slot 2 · Schuss + Explosion</div></div>
+            <svg width="72" height="48" viewBox="-24 -14 48 28" style="flex:none">
+              <rect x="-20" y="-2" width="30" height="4" fill="#5c3a1a" stroke="#3a2a1a" stroke-width=".8"/>
+              <path d="M -18 -10 Q 8 0 -18 10" fill="none" stroke="#c9c1a8" stroke-width="2"/>
+              <line x1="-18" y1="-10" x2="-18" y2="10" stroke="#8a7a5a" stroke-width="1"/>
+              <polygon points="10,0 20,-2 20,2" fill="#c8c8c8" stroke="#3a3a3a" stroke-width=".8"/>
+              <rect x="-2" y="-6" width="4" height="12" fill="#3a2a1a"/>
+            </svg>
+            <div class="sprice">40 E</div>
+          </div>
+          <button id="gunBuyArmbrust">Kaufen (40 E)</button>
+        </div>
+      </div>
+      <div class="smsg" id="gunMsg"></div>
+      <button id="gunClose">Schließen (Esc)</button>
+    </div>
+  </div>
+
   <div id="spiritCutscene" style="position:fixed; inset:0; z-index:50; display:none; background:#000; color:#f4e3c0; align-items:center; justify-content:center; font-family:'Segoe UI',sans-serif; opacity:0; transition:opacity 0.5s ease;">
     <div id="spiritStage" style="text-align:center; max-width:520px; padding:24px;">
       <div id="spiritTitle" style="font-size:22px; font-weight:800; margin-bottom:16px; opacity:0; transition:opacity 0.6s ease;">Ein Schauer läuft dir über den Rücken…</div>
@@ -1114,9 +1261,22 @@
                 stroke="#fff" stroke-width="0.9" fill="none" stroke-linecap="round"/>
         </g>
       </g>
-      <!-- Nacht-Overlay (synchron zum Welt-Zyklus, via updateWohnung). Über allem. -->
+      <!-- Nacht-Overlay (synchron zum Welt-Zyklus, via updateWohnung). Über allem.
+           Die Mask "wohnungNightMask" enthält einen weißen Vollbild-Rect (= Overlay überall sichtbar)
+           plus radiale schwarze Gradienten je aktiver Lampe (= Overlay dort transparent → Licht). -->
+      <defs>
+        <radialGradient id="lampGlowGrad" cx="50%" cy="50%" r="50%">
+          <stop offset="0%"   stop-color="#000"/>
+          <stop offset="55%"  stop-color="#222"/>
+          <stop offset="100%" stop-color="#fff"/>
+        </radialGradient>
+        <mask id="wohnungNightMask" maskUnits="userSpaceOnUse" x="0" y="0" width="800" height="500">
+          <rect x="0" y="0" width="800" height="500" fill="#fff"/>
+          <g id="wohnungLampLights"></g>
+        </mask>
+      </defs>
       <rect id="wohnungNight" x="0" y="0" width="800" height="500" fill="#0a1638"
-            opacity="0" pointer-events="none"/>
+            opacity="0" mask="url(#wohnungNightMask)" pointer-events="none"/>
     </svg>
     <div id="wohnungHint">WASD/Pfeile bewegen · Klick auf Feld = Möbel platzieren/entfernen · Ausgang unten</div>
   </div>
@@ -2822,7 +2982,8 @@
 
   // Zustand für Truhen (chests wird oben bei solids deklariert)
   let activeChest = null;
-  let invChest = null;              // schwarzblaue Truhe im Dorf (Referenz)
+  let invChest = null;              // schwarzblaue Truhe im Dorf (Referenz auf die zuletzt gebaute — Legacy)
+  const invChests = [];             // ALLE schwarzblauen Truhen (Goonhausen + Sömked), gleicher Trigger
   let activeInvChest = null;        // gesetzt wenn Spieler nah ist
   let inInventory = false;          // Inventar-UI offen?
   let activeCraftingTable = null;   // Handwerkstisch in Reichweite (Wohnung) — E öffnet Crafting-UI
@@ -2851,6 +3012,7 @@
   // Eingang zum Bett läuft und dort einschläft. Nur aktiv, wenn firePet.hidden
   // (Feuer ist ins Haus reingegangen).
   let visitFireNPC = null;  // { g, x, y, tx, ty, state:"walking"|"sleeping", zzzG }
+  let visitBossCrystalNPC = null;   // Boss-Waldtierchen in Sömkeds rechtem Wohnraum
   // Wohnung im „Besuchs-Modus": das dritte Dorfhaus zeigt eine feste Wohnung, ohne
   // Möbel-Inventar, ohne Interaktionen mit den Möbeln. Beim Betreten wird der
   // eigene Wohnungs-Zustand gesichert und beim Verlassen wieder hergestellt.
@@ -2861,6 +3023,15 @@
   let savedBedColorsForVisit  = null;
   // Feste Wohnung im 3. Haus des Dorfes.
   const RIGHT_HOUSE_WOHNUNG_CODE = "WHN1:6x5:.hvtlb/.....B/....../tk..../......";
+  // Feste Wohnung im rechten Haus von Sömked. Lampe wird tagsüber automatisch aus,
+  // nachts an geschaltet (siehe visitAutoLamps in openWohnungVisit / updateWohnungNight).
+  const SM_RIGHT_HOUSE_WOHNUNG_CODE = "WHN1:6x5:STTT../....../ttlt../....../......";
+  // Wenn true: Lampen im Besuchsmodus folgen automatisch dem Tag/Nacht-Zyklus,
+  // und der Spieler kann sie nicht mit E schalten (kein „drücke E"-Hint).
+  let visitAutoLamps = false;
+  let lastVisitLampNight = null;   // zuletzt gesetzter Nacht-Zustand (Delta-Erkennung)
+  let smRightHouseCenter = null;   // Enter-Trigger für Sömkeds rechtes Haus (in buildSoemked gesetzt)
+  let nearSmRightHouse = false;
   // Zustand jeder platzierten Lampe (Wohnung), Key = "gx,gy" → boolean (true = an).
   // Nicht Teil der WHN1-Serialization (rein Session-lokal).
   const wohnungLampStates = {};
@@ -3640,12 +3811,16 @@
   }
 
   // Kristall-Tierchen: grüner Kristall-Cluster mit 3 Prismen-Zacken auf vier Beinen
-  function crystalCreature(hx, hy, size, spikes){
+  function crystalCreature(hx, hy, size, spikes, opts){
     // spikes: 3 (Standard) oder 5 (großes Wohnungs-Waldtierchen). Andere Werte fallen auf 3 zurück.
+    // opts.noShadow=true → kein Fuß-Schatten (für rumlaufende Waldtierchen, damit der Schatten nicht mitzieht).
     const spikeCount = spikes === 5 ? 5 : 3;
+    const noShadow = !!(opts && opts.noShadow);
     const g = el("g", { transform:`translate(${hx} ${hy}) scale(${size})` }, treeLayer);
-    // Schatten
-    el("ellipse", { cx:0, cy:13, rx:13, ry:3, fill:"#000", opacity:.3 }, g);
+    // Schatten (nur wenn nicht unterdrückt)
+    if(!noShadow){
+      el("ellipse", { cx:0, cy:13, rx:13, ry:3, fill:"#000", opacity:.3 }, g);
+    }
     // vier Beine (weiter außen, damit sie unter dem breiteren Sockel hervorschauen)
     for(const lx of [-9,-4,4,9]){
       el("rect", { x:lx-1, y:6, width:2, height:6, rx:.6, fill:"#1e5a2a" }, g);
@@ -3708,6 +3883,89 @@
         [[-2,-4],[-0.6,-14],[-0.4,-4],[-1.6,-2]]                                    // Glanz auf Vorderkante
       );
     }
+    return g;
+  }
+
+  // Boss-Waldtierchen (in Sömkeds rechtem Wohnraum): größer, stärker, 5 Kopf-Kristalle,
+  // dahinter 3 zylindrische Artillerie-Kristalle, rot-magenta Augen, blaue Markierungen
+  // auf den 3 mittigen der 5 (analog zum Waldkristallhelm 2, aber in Blau).
+  function drawBossCrystalCreature(parent, scale){
+    const g = el("g", { transform:`scale(${scale})` }, parent);
+    // Schatten
+    el("ellipse", { cx:0, cy:13, rx:16, ry:3.5, fill:"#000", opacity:.35 }, g);
+    // Beine (4, weiter außen)
+    for(const lx of [-11,-5,5,11]){
+      el("rect", { x:lx-1.2, y:6, width:2.4, height:7, rx:.6, fill:"#1e5a2a" }, g);
+      el("rect", { x:lx-1.2, y:12, width:2.4, height:1.6, fill:"#123f1b" }, g);
+    }
+    // Sockel — breiter/höher als die Standard-Kreatur (dunkler, kräftiger)
+    el("path", { d:"M -16 8 Q -19 -1 -10 -4 L 10 -4 Q 19 -1 16 8 Z",
+                 fill:"#1e5a2a", stroke:"#0a2a12","stroke-width":1.1 }, g);
+    el("ellipse", { cx:-1, cy:-2, rx:12, ry:2.2, fill:"#3f8a4a", opacity:.55 }, g);
+    // Dunkelblaue Augen
+    el("circle", { cx:-5, cy:1.4, r:2.0, fill:"#020820" }, g);
+    el("circle", { cx: 5, cy:1.4, r:2.0, fill:"#020820" }, g);
+    el("circle", { cx:-5, cy:1.4, r:1.4, fill:"#0a1a5a" }, g);
+    el("circle", { cx: 5, cy:1.4, r:1.4, fill:"#0a1a5a" }, g);
+    el("circle", { cx:-4.5, cy:0.9, r:.55, fill:"#8fbfff" }, g);
+    el("circle", { cx: 5.5, cy:0.9, r:.55, fill:"#8fbfff" }, g);
+    // Helfer: Prisma-Spike wie in crystalCreature
+    function spike(pts, edge, glint, blueMark){
+      const P = a => a.map(p=>p[0]+","+p[1]).join(" ");
+      const [bl, br, sr, top, sl] = pts;
+      el("polygon", { points:P([bl,br,sr,top,sl]),
+                      fill:"#3fbf5f", stroke:"#1e5a2a","stroke-width":.9 }, g);
+      el("polygon", { points:P([bl,sl,top]), fill:"#8fe89a", opacity:.6 }, g);
+      el("polygon", { points:P([br,sr,top]), fill:"#256d38", opacity:.55 }, g);
+      el("line", { x1:top[0],y1:top[1], x2:edge[0],y2:edge[1],
+                   stroke:"#1e5a2a","stroke-width":.7 }, g);
+      if(glint) el("polygon", { points:P(glint), fill:"#d5ffd6", opacity:.7 }, g);
+      // Blaue Markierung (analog Gold-Streifen beim Waldkristallhelm 2, aber in Blau) —
+      // kurzer heller Streifen entlang der Vorderkante des Kristalls.
+      if(blueMark){
+        el("polygon", { points:P(blueMark), fill:"#3aa8ff", stroke:"#0a4a90","stroke-width":.35 }, g);
+      }
+    }
+    // ---- 3 Artillerie-Zylinder-Kristalle HINTER den 5 Kopf-Kristallen ----
+    // Werden vor den vorderen 5 gezeichnet → landen visuell dahinter (später gezeichnete
+    // Kristalle überlappen). Positionen leicht höher (y-negativer) & etwas nach hinten versetzt.
+    function artilleryCrystal(cx){
+      // Zylinder-Rohr — sitzt direkt am Sockel-Top (y=-4), damit die Raketen nicht
+      // über den Front-Kristallen zu schweben scheinen.
+      el("rect", { x:cx-1.6, y:-16, width:3.2, height:12, rx:.6,
+                   fill:"#2c8f47", stroke:"#123f1b","stroke-width":.7 }, g);
+      el("rect", { x:cx-1.6, y:-16, width:1, height:12,
+                   fill:"#7be091", opacity:.65 }, g);
+      // Kristall-Spitze auf dem Rohr
+      el("polygon", { points:`${cx-2},-16 ${cx+2},-16 ${cx},-22`,
+                       fill:"#3fbf5f", stroke:"#1e5a2a","stroke-width":.7 }, g);
+      el("polygon", { points:`${cx-2},-16 ${cx},-22 ${cx},-16`,
+                       fill:"#8fe89a", opacity:.6 }, g);
+      // Blauer Ring am Rohr-Ansatz (Boss-Markierung)
+      el("rect", { x:cx-1.6, y:-8, width:3.2, height:.9, fill:"#3aa8ff" }, g);
+    }
+    artilleryCrystal(-6);
+    artilleryCrystal(0);
+    artilleryCrystal(6);
+    // ---- 5 Kopf-Kristalle in erster Reihe (vor den Artillerie-Zylindern) ----
+    // Positionen 0,4 = außen (keine blaue Markierung), 1,2,3 = mittig (mit blauer Markierung).
+    // Ganz links
+    spike([[-13,-2],[-9,-2],[-8.6,-6],[-11,-10],[-13,-6]], [-11,-2]);
+    // Mittelinks (blaue Markierung)
+    spike([[-8,-2],[-4,-2],[-3.6,-8],[-6,-14],[-8,-8]], [-6,-2], null,
+          [[-6.4,-4],[-5.6,-13],[-5.4,-4],[-6.2,-2]]);
+    // Zentrale Spitze (höchste, blaue Markierung)
+    spike(
+      [[-3,-2],[3,-2],[2.6,-12],[0,-20],[-2.6,-12]],
+      [0,-2],
+      [[-1.4,-4],[-0.5,-16],[-0.3,-4],[-1.2,-2]],
+      [[-0.9,-6],[-0.2,-18],[0.1,-6],[-0.7,-4]]
+    );
+    // Mittelrechts (blaue Markierung)
+    spike([[4,-2],[8,-2],[8,-8],[6,-14],[3.6,-8]], [6,-2], null,
+          [[5.4,-4],[5.6,-13],[6.4,-4],[6.2,-2]]);
+    // Ganz rechts
+    spike([[9,-2],[13,-2],[13,-6],[11,-10],[8.6,-6]], [11,-2]);
     return g;
   }
 
@@ -4426,35 +4684,159 @@
   // Linkes Haus = Shop (öffnet dieselbe Shop-UI wie in Goonhausen).
   // Position mittig in Area 2, deterministisch platziert (unter der Kartenmitte).
   const soemkedShops = [];  // gemeinsame Liste mit dem Goonhausen-Shop-Trigger, siehe update-Loop
-  // Sömked-Layout (deterministisch) — außerhalb der IIFE deklariert, damit renderMapUI() darauf zugreifen kann.
-  const SM_CX = AREA2_MIN_X + 480;
-  const SM_CY = Math.round(WORLD.h * 0.5);
+  const soemkedCrystals = [];  // 2 Waldtierchen in Sömked (tagsüber wandern, nachts ins rechte Haus)
+  let soemkedBoss = null;      // Boss-Waldtierchen: tagsüber draußen sichtbar, nachts drinnen (Wache)
+  // Sömked wird zufällig in Area 2 platziert (nur wenn !SHOWCASE). SM_CX/SM_CY werden
+  // in buildSoemked() gesetzt und bleiben null in SHOWCASE — renderMapUI() prüft das.
+  let SM_CX = null, SM_CY = null;
   const SM_HOUSE_W = 110, SM_HOUSE_H = 170, SM_GAP = 150;
+  const SM_PLACE_R = 300;  // Reservierungs-Radius (Innenmaß 520×300 → ~half-diagonal ~300)
   (function buildSoemked(){
-    const SM_HY = SM_CY;
-    // Schild "Sömked" oben über dem mittleren Haus
-    sign(SM_CX, SM_HY - SM_HOUSE_H/2 - 55, "Willkommen in Sömked");
-    // Drei Häuser nebeneinander
-    const smShop = tallHouse(SM_CX - SM_GAP, SM_HY, SM_HOUSE_W, SM_HOUSE_H, {
+    if(SHOWCASE) return;   // in der Testwelt kein Sömked
+    // Zufällige Position in Area 2 suchen — nicht im Wasser, mit Puffer zu Welt-Rändern.
+    let cx = 0, cy = 0, found = false;
+    for(let tries = 0; tries < 200; tries++){
+      cx = rand(AREA2_MIN_X + SM_PLACE_R + 20, WORLD.w - BORDER - SM_PLACE_R - 20);
+      cy = rand(BORDER + SM_PLACE_R + 20,      WORLD.h - BORDER - SM_PLACE_R - 20);
+      if(inWater(cx, cy, SM_PLACE_R + 30)) continue;
+      // Kein Overlap mit bereits eingetragenen Wasser-Blockern (waterLakes existieren schon)
+      let ok = true;
+      for(const L of waterLakes){
+        if(Math.hypot(L.cx - cx, L.cy - cy) < Math.max(L.rx, L.ry) + SM_PLACE_R + 30){ ok = false; break; }
+      }
+      if(!ok) continue;
+      found = true;
+      break;
+    }
+    if(!found){
+      // Fallback: feste Position, falls kein freier Platz gefunden wurde.
+      cx = AREA2_MIN_X + 480;
+      cy = Math.round(WORLD.h * 0.5);
+    }
+    SM_CX = cx; SM_CY = cy;
+    // ---- Layout nach Stadtplan ----
+    // SM_CY = geometrisches Zentrum des Dorfes (Mitte zwischen Nord- und Südmauer).
+    // Nordmauer verläuft durch die Mitte der Häuser (Häuser ragen nach Norden aus der Mauer heraus).
+    // Süd-, Ost- und Westmauer sind komplett geschlossen (keine Öffnung — auf User-Wunsch).
+    const smT = 22;                                   // Mauerdicke wie Goonhausen
+    const smInX0 = SM_CX - 260, smInX1 = SM_CX + 260;
+    const smNorthY = SM_CY - 175;                     // Nordmauer-Innenkante (Häuser-Zentrum sitzt darauf)
+    const smInY1   = SM_CY + 180;                     // Südmauer-Innenkante
+    const houseCenterY = smNorthY;                    // Häuser-Zentrum genau AUF der Nordmauer
+    // Schild "Sömked" nördlich über der Häuser-Reihe
+    sign(SM_CX, houseCenterY - SM_HOUSE_H/2 - 55, "Willkommen in Sömked");
+    // Drei Häuser (tallHouse, 2 Stockwerke + Dachgeschoss).
+    // Linkes: Supermarkt (weißes Erdgeschoss), Mitte: Gunsmith (braun), Rechts: leer.
+    const smShop = tallHouse(SM_CX - SM_GAP, houseCenterY, SM_HOUSE_W, SM_HOUSE_H, {
       wall:"#e6e9ee", wallStroke:"#a9b0ba",
-      roof:"#4a6a8a", roofEdge:"#2f4560",
-      label:"Shop"
+      roof:"#7a3d2a", roofEdge:"#4a2015",
+      label:"Supermarkt"
     });
-    tallHouse(SM_CX, SM_HY, SM_HOUSE_W, SM_HOUSE_H, {
-      wall:"#d9c69a", wallStroke:"#8b6f42",
-      roof:"#7a4a25", roofEdge:"#4a2b15"
+    const smGunsmith = tallHouse(SM_CX, houseCenterY, SM_HOUSE_W, SM_HOUSE_H, {
+      wall:"#8b5a2b", wallStroke:"#4a2f18",
+      roof:"#7a3d2a", roofEdge:"#4a2015",
+      label:"Gunsmith"
     });
-    tallHouse(SM_CX + SM_GAP, SM_HY, SM_HOUSE_W, SM_HOUSE_H, {
-      wall:"#c4b58a", wallStroke:"#7a6942",
-      roof:"#5c8a5c", roofEdge:"#3a5a3a"
+    const smRight = tallHouse(SM_CX + SM_GAP, houseCenterY, SM_HOUSE_W, SM_HOUSE_H, {
+      wall:"#8b5a2b", wallStroke:"#4a2f18",
+      roof:"#7a3d2a", roofEdge:"#4a2015"
     });
-    // Der Sömked-Shop öffnet dieselbe Shop-UI wie in Goonhausen.
-    // Wir registrieren die Tür in einer geteilten Liste; der `nearShop`-Check im update-Loop
-    // iteriert darüber und nimmt die nächstgelegene Tür.
+    // Sömkeds rechtes Haus = betretbarer Wohnraum (analog zu Goonhausens rightHouse).
+    // Nachts beleuchtet, Lampe automatisch an; tagsüber Lampe aus, keine Interaktion.
+    smRightHouseCenter = {
+      x:      smRight.doorX,
+      y:      smRight.doorY,       // Nähe-Check ankert auf Türposition, nicht Hauszentrum (SM_HOUSE_H=170 wäre sonst zu weit)
+      entryY: smRight.doorY + 30,
+      door:   smRight.door,
+      darkDoor: smRight.darkDoor,
+      code:   SM_RIGHT_HOUSE_WOHNUNG_CODE,
+      autoLamp: true,
+      hintG:  null
+    };
+    const smRhHint = el("g", { transform:"translate(0 -55)", style:"display:none" }, smRight.g);
+    el("rect", { x:-52, y:-11, width:104, height:20, rx:6, fill:"#151515", opacity:.78 }, smRhHint);
+    el("text", { x:0, y:1, "text-anchor":"middle","dominant-baseline":"central",
+                 "font-family":"'Segoe UI',sans-serif","font-size":12,"font-weight":"bold",
+                 fill:"#fff" }, smRhHint).textContent = "drücke Leertaste";
+    smRightHouseCenter.hintG = smRhHint;
+    // Zwei Waldtierchen (crystalCreature) für Sömked. Tagsüber wandern sie im Dorf-Innenbereich,
+    // nachts laufen sie zur Tür des rechten Wohnhauses (smRight.doorX/Y). Morgens wieder raus.
+    // Update-Verhalten läuft im Game-Loop (Suchmuster: „Sömked-Waldtierchen").
+    const smWanderZone = {
+      x0: SM_CX - 200, x1: SM_CX + 100,      // horizontal — Bereich links von der schwarzen Truhe
+      y0: SM_CY - 20,  y1: SM_CY + 140       // vertikal  — im Dorf-Innenbereich unter den Häusern
+    };
+    for(let i = 0; i < 2; i++){
+      const sx = SM_CX - 80 + i * 60;
+      const sy = SM_CY + 60;
+      soemkedCrystals.push({
+        x: sx, y: sy, size: 1, hidden: false,
+        homeDoorX: smRight.doorX, homeDoorY: smRight.doorY,
+        wanderTarget: null, wanderPause: 0,
+        zone: smWanderZone
+      });
+    }
+    // Boss-Waldtierchen vor dem rechten Sömked-Haus — tagsüber sichtbar (steht draußen),
+    // nachts unsichtbar in der Welt (dann ist er drinnen und hält Wache).
+    {
+      const bx = smRight.doorX + 30;
+      const by = smRight.doorY + 45;
+      const bg = el("g", { transform:`translate(${bx} ${by})` }, treeLayer);
+      drawBossCrystalCreature(bg, 1.74);
+      soemkedBoss = { g: bg, x: bx, y: by };
+    }
+    // Supermarkt-Tür (linkes Sömked-Haus) — löst einen eigenen Shop-UI aus (nicht den Goonhausen-Shop).
+    // Eigenes "drücke Leertaste"-Overlay über der Tür (analog zum Goonhausen-shopHint).
+    const smShopHint = el("g", { transform:`translate(${smShop.doorX} ${smShop.doorY - 60})`,
+                                  style:"display:none" }, treeLayer);
+    el("rect",{ x:-52, y:-11, width:104, height:20, rx:6, fill:"#151515", opacity:.78 }, smShopHint);
+    el("text",{ x:0, y:1, "text-anchor":"middle","dominant-baseline":"central",
+                "font-family":"'Segoe UI',sans-serif","font-size":12,"font-weight":"bold",
+                fill:"#fff" }, smShopHint).textContent = "drücke Leertaste";
     soemkedShops.push({
       doorX: smShop.doorX, doorY: smShop.doorY,
-      door:  smShop.door,  darkDoor: smShop.darkDoor
+      door:  smShop.door,  darkDoor: smShop.darkDoor,
+      hint:  smShopHint,
+      type:  "supermarkt"
     });
+    // Gunsmith-Tür (mittleres Sömked-Haus) — eigener Shop (Pfeile / Patronen / Armbrust)
+    const smGunHint = el("g", { transform:`translate(${smGunsmith.doorX} ${smGunsmith.doorY - 60})`,
+                                 style:"display:none" }, treeLayer);
+    el("rect",{ x:-52, y:-11, width:104, height:20, rx:6, fill:"#151515", opacity:.78 }, smGunHint);
+    el("text",{ x:0, y:1, "text-anchor":"middle","dominant-baseline":"central",
+                "font-family":"'Segoe UI',sans-serif","font-size":12,"font-weight":"bold",
+                fill:"#fff" }, smGunHint).textContent = "drücke Leertaste";
+    soemkedShops.push({
+      doorX: smGunsmith.doorX, doorY: smGunsmith.doorY,
+      door:  smGunsmith.door,  darkDoor: smGunsmith.darkDoor,
+      hint:  smGunHint,
+      type:  "gunsmith"
+    });
+    // ---- Steinmauer um Sömked ----
+    // Nord: geschlossen (Häuser stehen davor und verdecken sie optisch)
+    wallRect(smInX0 - smT, smNorthY - smT, (smInX1 - smInX0) + 2 * smT, smT);
+    // Süd: komplett geschlossen (keine Öffnung — auf User-Wunsch)
+    wallRect(smInX0 - smT, smInY1, (smInX1 - smInX0) + 2 * smT, smT);
+    // Ost + West: je eine mittige Öffnung (80 px breit — der Zugang zum Dorf).
+    const smGateHH = 40;                                    // halbe Höhe der Ost/West-Öffnung
+    const smGateMidY = (smNorthY + smInY1) / 2;             // vertikale Mitte der Seitenmauern
+    // Links (West): oberer + unterer Teil
+    wallRect(smInX0 - smT, smNorthY, smT, (smGateMidY - smGateHH) - smNorthY);
+    wallRect(smInX0 - smT, smGateMidY + smGateHH, smT, smInY1 - (smGateMidY + smGateHH));
+    // Rechts (Ost): oberer + unterer Teil
+    wallRect(smInX1, smNorthY, smT, (smGateMidY - smGateHH) - smNorthY);
+    wallRect(smInX1, smGateMidY + smGateHH, smT, smInY1 - (smGateMidY + smGateHH));
+    // Stacheldraht auf allen Mauern (dekorativ, kein Schaden), Ost/West mit Lücke
+    barbedWire(smInX0 - smT, smNorthY - smT/2, smInX1 + smT, smNorthY - smT/2);   // oben
+    barbedWire(smInX0 - smT, smInY1 + smT/2,   smInX1 + smT, smInY1 + smT/2);     // unten
+    barbedWire(smInX0 - smT/2, smNorthY,      smInX0 - smT/2, smGateMidY - smGateHH);   // links oben
+    barbedWire(smInX0 - smT/2, smGateMidY + smGateHH, smInX0 - smT/2, smInY1);           // links unten
+    barbedWire(smInX1 + smT/2, smNorthY,      smInX1 + smT/2, smGateMidY - smGateHH);   // rechts oben
+    barbedWire(smInX1 + smT/2, smGateMidY + smGateHH, smInX1 + smT/2, smInY1);           // rechts unten
+    // Schwarze Truhe (Inventar-Truhe) rechts unten im Dorf-Innenbereich — genau wie in Goonhausen.
+    darkChest(SM_CX + 190, SM_CY + 100);
+    // Position für structureSpots-Reservierung zwischenspeichern — wird unten registriert.
+    soemkedShops.__area = { cx: SM_CX, cy: SM_CY, r: 320 };
   })();
 
   function sign(cx,cy,text){
@@ -4522,6 +4904,7 @@
     treeNodes.push({ node:g, baseY: cy + 20 });
     const chest = { x:cx, y:cy, hint };
     invChest = chest;
+    invChests.push(chest);
     return chest;
   }
 
@@ -4835,11 +5218,16 @@
               "font-family":"'Segoe UI',sans-serif","font-size":12,"font-weight":"bold",
               fill:"#fff" }, shopHint).textContent="drücke Leertaste";
   let nearShop=false, shopWasNear=false, inShop=false;
+  // Sömked-Supermarkt (eigener Shop): analoger Zustand wie beim Goonhausen-Shop.
+  let nearSupermarkt=false, supermarktWasNear=false, inSupermarkt=false;
+  let nearGunsmith=false,   gunsmithWasNear=false,   inGunsmith=false;
 
-  // Bäume im Dorf und rund um den Spawn entfernen
+  // Bäume im Dorf und rund um den Spawn entfernen (Sömked auch — falls platziert)
   for(let i=treeNodes.length-1;i>=0;i--){
     const t=treeNodes[i];
-    if(t.x!==undefined && (inVillageArea(t.x,t.y) || Math.hypot(t.x-SPAWN.x,t.y-SPAWN.y)<130)){
+    if(t.x === undefined) continue;
+    const inSoemked = SM_CX !== null && Math.hypot(t.x - SM_CX, t.y - SM_CY) < SM_PLACE_R;
+    if(inVillageArea(t.x,t.y) || Math.hypot(t.x-SPAWN.x,t.y-SPAWN.y)<130 || inSoemked){
       t.node.remove();
       if(t.shadow) t.shadow.remove();
       const si=solids.indexOf(t.solid); if(si>=0) solids.splice(si,1);
@@ -4854,6 +5242,11 @@
   // Wasser-Areale als Spawn-Blocker eintragen — Item- und Truhen-Strukturen sollen dort nicht spawnen.
   for(const L of waterLakes){
     structureSpots.push({ x:L.cx, y:L.cy, r:Math.max(L.rx, L.ry) + 30 });
+  }
+  // Sömked (Area-2-Dorf) ebenfalls als Blocker eintragen — andere Area-2-Strukturen (Bauernhof,
+  // Zantling-Lager, Windrad, Insel-See) sollen NICHT in Sömked landen.
+  if(soemkedShops.__area){
+    structureSpots.push({ x: soemkedShops.__area.cx, y: soemkedShops.__area.cy, r: soemkedShops.__area.r });
   }
   if(waterRiver && waterRiver.points){
     // Alle 3. Kurven-Punkt als Blocker eintragen (dicht genug für Overlap-Check).
@@ -6050,6 +6443,14 @@
     c.solid = { x:c.homeX, y:c.homeY + 3*c.size, r:10*c.size };   // Kollisionskreis wie Baumstamm
     solids.push(c.solid);
     treeNodes.push({ node:c.g, baseY:c.homeY + 12*c.size });      // Fuß = Tiefen-Referenz
+  }
+  // Sömked-Waldtierchen — gleiche Registrierung wie oben, aber OHNE Schatten
+  // (der starre Ellipsen-Schatten würde beim Wandern nicht mitziehen und wirkt komisch).
+  for(const c of soemkedCrystals){
+    c.g = crystalCreature(c.x, c.y, c.size, 3, { noShadow: true });
+    c.solid = { x:c.x, y:c.y + 3*c.size, r:10*c.size };
+    solids.push(c.solid);
+    treeNodes.push({ node:c.g, baseY:c.y + 12*c.size });
   }
 
   // Nach Tiefe sortieren (kleineres y = weiter hinten)
@@ -7555,6 +7956,123 @@
   }
   function openShop(){ inShop=true; shopMsg.textContent=""; updateShopBtn(); shopUI.style.display="flex"; }
   function closeShop(){ inShop=false; shopUI.style.display="none"; }
+  // ---- Sömked-Supermarkt (5 Angebote) ----
+  const supermarktUI  = document.getElementById("supermarktUI");
+  const smMsg         = document.getElementById("smMsg");
+  const smBuyLunch    = document.getElementById("smBuyLunch");
+  const smBuyMap      = document.getElementById("smBuyMap");
+  const smBuyWaldHelm = document.getElementById("smBuyWaldHelm");
+  const smBuyLocWald  = document.getElementById("smBuyLocWald");
+  const smBuyLocClock = document.getElementById("smBuyLocClock");
+  function updateSupermarktBtns(){
+    // Lunchbox — beliebig oft kaufbar
+    smBuyLunch.textContent = "Kaufen (5 E)"; smBuyLunch.disabled = false;
+    // Karte — nur einmal
+    if(player.hasMap){ smBuyMap.textContent = "Schon gekauft"; smBuyMap.disabled = true; }
+    else            { smBuyMap.textContent = "Kaufen (15 E)"; smBuyMap.disabled = false; }
+    // Waldkristallhelm — Ablegen/Anlegen wie im Goonhausen-Shop
+    if(!player.ownsWaldHelm)      smBuyWaldHelm.textContent = "Kaufen (50 E)";
+    else if(player.hasWaldHelm)   smBuyWaldHelm.textContent = "Ablegen";
+    else                          smBuyWaldHelm.textContent = "Anlegen";
+    smBuyWaldHelm.disabled = false;
+    // Lokation Waldtierchen (Area 1) — einmal
+    if(player.knowsWaldtierchen){ smBuyLocWald.textContent = "Schon gekauft"; smBuyLocWald.disabled = true; }
+    else                        { smBuyLocWald.textContent = "Kaufen (50 E)"; smBuyLocWald.disabled = false; }
+    // Lokation Uhr — einmal
+    if(player.knowsClock){ smBuyLocClock.textContent = "Schon gekauft"; smBuyLocClock.disabled = true; }
+    else                 { smBuyLocClock.textContent = "Kaufen (70 E)"; smBuyLocClock.disabled = false; }
+  }
+  function openSupermarkt(){ inSupermarkt = true; smMsg.textContent = ""; updateSupermarktBtns(); supermarktUI.style.display = "flex"; }
+  function closeSupermarkt(){ inSupermarkt = false; supermarktUI.style.display = "none"; }
+  smBuyLunch.addEventListener("click", () => {
+    if(player.money < 5){ smMsg.textContent = "Nicht genug E!"; return; }
+    player.money -= 5; updateMoney();
+    player.lunchboxes += 1;
+    smMsg.textContent = `🍱 Lunchbox gekauft (jetzt ${player.lunchboxes})`;
+    updateSupermarktBtns();
+  });
+  smBuyMap.addEventListener("click", () => {
+    if(player.hasMap) return;
+    if(player.money < 15){ smMsg.textContent = "Nicht genug E!"; return; }
+    player.money -= 15; updateMoney();
+    player.hasMap = true;
+    smMsg.textContent = "🗺️ Karte gekauft";
+    updateSupermarktBtns();
+    if(typeof refreshMapBuyBtn === "function") refreshMapBuyBtn();
+  });
+  smBuyWaldHelm.addEventListener("click", () => {
+    if(!player.ownsWaldHelm){
+      if(player.money < 50){ smMsg.textContent = "Nicht genug E!"; return; }
+      player.money -= 50; updateMoney();
+      pickUpWaldHelm();
+      smMsg.textContent = "🌲 Waldkristallhelm gekauft & angelegt";
+    } else if(player.hasWaldHelm){
+      // Ablegen
+      player.hasWaldHelm = false;
+      if(typeof updateWaldHelmVisual === "function") updateWaldHelmVisual();
+      smMsg.textContent = "Waldkristallhelm abgelegt";
+    } else {
+      player.hasWaldHelm = true;
+      if(typeof updateWaldHelmVisual === "function") updateWaldHelmVisual();
+      smMsg.textContent = "Waldkristallhelm angelegt";
+    }
+    updateSupermarktBtns();
+  });
+  smBuyLocWald.addEventListener("click", () => {
+    if(player.knowsWaldtierchen) return;
+    if(player.money < 50){ smMsg.textContent = "Nicht genug E!"; return; }
+    player.money -= 50; updateMoney();
+    player.knowsWaldtierchen = true;
+    smMsg.textContent = "📍 Lokation der Waldtierchen freigeschaltet (Karte)";
+    updateSupermarktBtns();
+  });
+  smBuyLocClock.addEventListener("click", () => {
+    if(player.knowsClock) return;
+    if(player.money < 70){ smMsg.textContent = "Nicht genug E!"; return; }
+    player.money -= 70; updateMoney();
+    player.knowsClock = true;
+    smMsg.textContent = "📍 Lokation der Uhr freigeschaltet (Karte)";
+    updateSupermarktBtns();
+  });
+  document.getElementById("smClose").addEventListener("click", closeSupermarkt);
+
+  // ---- Sömked-Gunsmith (Pfeile, Patronen, Armbrust) ----
+  const gunsmithUI      = document.getElementById("gunsmithUI");
+  const gunMsg          = document.getElementById("gunMsg");
+  const gunBuyArrows    = document.getElementById("gunBuyArrows");
+  const gunBuyBullets   = document.getElementById("gunBuyBullets");
+  const gunBuyArmbrust  = document.getElementById("gunBuyArmbrust");
+  function updateGunsmithBtns(){
+    gunBuyArrows.textContent  = "Kaufen (10 E)"; gunBuyArrows.disabled  = false;
+    gunBuyBullets.textContent = "Kaufen (20 E)"; gunBuyBullets.disabled = false;
+    if(player.ownsArmbrust){ gunBuyArmbrust.textContent = "Schon besessen"; gunBuyArmbrust.disabled = true; }
+    else                   { gunBuyArmbrust.textContent = "Kaufen (40 E)";  gunBuyArmbrust.disabled = false; }
+  }
+  function openGunsmith(){ inGunsmith = true; gunMsg.textContent = ""; updateGunsmithBtns(); gunsmithUI.style.display = "flex"; }
+  function closeGunsmith(){ inGunsmith = false; gunsmithUI.style.display = "none"; }
+  gunBuyArrows.addEventListener("click", () => {
+    if(player.money < 10){ gunMsg.textContent = "Nicht genug E!"; return; }
+    player.money -= 10; updateMoney();
+    player.arrows += 15; updateArrowCount();
+    gunMsg.textContent = `🏹 +15 Pfeile (jetzt ${player.arrows})`;
+    updateGunsmithBtns();
+  });
+  gunBuyBullets.addEventListener("click", () => {
+    if(player.money < 20){ gunMsg.textContent = "Nicht genug E!"; return; }
+    player.money -= 20; updateMoney();
+    player.bulletReserve += 12; updateBulletHud();
+    gunMsg.textContent = `🔫 +12 Patronen in Reserve (jetzt ${player.bulletReserve})`;
+    updateGunsmithBtns();
+  });
+  gunBuyArmbrust.addEventListener("click", () => {
+    if(player.ownsArmbrust) return;
+    if(player.money < 40){ gunMsg.textContent = "Nicht genug E!"; return; }
+    player.money -= 40; updateMoney();
+    pickupArmbrust();
+    gunMsg.textContent = "🎯 Armbrust gekauft (Slot 2)";
+    updateGunsmithBtns();
+  });
+  document.getElementById("gunClose").addEventListener("click", closeGunsmith);
 
   // ---- Verkaufs-Haus UI (dynamisch aufgebaut) ----
   // Zwei Spalten: LINKS = Inventar-Grid (Items zum Anklicken), RECHTS = Info + Hover-Hinweis
@@ -9388,6 +9906,22 @@
       // Sitzfläche unten im Inneren (Ellipse in der Außenfarbe — „hier sitzt man")
       el("ellipse", { cx:-0.5, cy:8, rx:7, ry:2, fill:outer, stroke:outline, "stroke-width":1.1 }, g);
     } },
+    { id:"stairs", name:"Treppe (4×1)", draw: (parent, s) => {
+      // Treppe — 4 Felder breit × 1 hoch. Wird komplett aus stairsHead gerendert.
+      // Grafik: PNG-Sprite (Fertige Bilder/Treppe_nobg.png, bereits auf sichtbaren Inhalt gecroppt).
+      // Das Sprite füllt jetzt EXAKT die volle 4×1-Fläche aus — dadurch entstehen keine
+      // sichtbaren Lücken, wenn direkt daneben ein anderes Möbel steht.
+      const g = el("g", { transform:`scale(${s})` }, parent);
+      const cellW = 40;
+      const totalW = cellW * 4;
+      const cellH  = 40;
+      const leftX  = -cellW/2;
+      const topY   = -cellH/2;
+      el("image", { href:"Fertige Bilder/Treppe_nobg.png",
+                     x: leftX, y: topY, width: totalW, height: cellH,
+                     preserveAspectRatio:"none" }, g);
+    } },
+    { id:"stairsBody", name:"Treppe-Segment", draw: () => {} },   // rendert nichts — Platzhalter
     { id:"bed", name:"Bett", draw: (parent, s, opts) => {
       // Bett — 2 Felder hoch × 1 Feld breit. Wird komplett aus der oberen (Kopf-)
       // Zelle gezeichnet; die untere (Fuß-)Zelle rendert nichts, hält aber ihre
@@ -9440,12 +9974,16 @@
   // Erweiterbar: neue Möbel bekommen einen eindeutigen 1-Zeichen-Code in ITEM_CHARS.
   // Bett = 2 Felder hoch. Im Grid liegen "bedTop" (oben) + "bedBottom" (unten).
   // Nur "bed" erscheint in der Palette; onWohnungCellClick platziert beide Zellen.
+  // Treppe = 4 Felder breit × 1 hoch. Im Grid: stairsHead (ganz links) + 3× stairsBody.
+  // Nur stairsHead rendert die Treppen-Grafik über alle 4 Zellen. Glaswand = 1×1 normal.
   const ITEM_CHARS   = { darkChest: "d", craftingTable: "h", storageChest: "s",
                          squareChest: "v", lampe: "l", bedTop: "b", bedBottom: "B",
-                         table: "t", stove: "k", ghostPillow: "g" };
+                         table: "t", stove: "k", ghostPillow: "g",
+                         stairsHead: "S", stairsBody: "T" };
   const CHAR_TO_ITEM = { "d": "darkChest", "h": "craftingTable", "s": "storageChest",
                          "v": "squareChest", "l": "lampe", "b": "bedTop", "B": "bedBottom",
-                         "t": "table", "k": "stove", "g": "ghostPillow" };
+                         "t": "table", "k": "stove", "g": "ghostPillow",
+                         "S": "stairsHead", "T": "stairsBody" };
   function serializeWohnung(){
     const rows = wohnungGrid.map(row =>
       row.map(cell => (cell && ITEM_CHARS[cell]) || ".").join(""));
@@ -9514,6 +10052,12 @@
             if(def) def.draw(inner, 1.24, { color: bedColor });
           } else if(it === "bedBottom"){
             // Kein Rendering — das obere Feld hat das ganze Bett bereits gezeichnet
+          } else if(it === "stairsHead"){
+            // Treppe: von der Head-Zelle aus über 4 Felder nach rechts rendern.
+            const def = wohnungItemDef("stairs");
+            if(def) def.draw(inner, 1.24);
+          } else if(it === "stairsBody"){
+            // Kein Rendering — stairsHead hat die komplette Treppe schon gezeichnet
           } else if(it === "ghostPillow"){
             const def = wohnungItemDef("ghostPillow");
             const pillowColor = wohnungPillowColors[`${gx},${gy}`] || "blackPurple";
@@ -9563,6 +10107,24 @@
     // Spieler nach dem Grid rendern → immer sichtbar über den Möbeln
     if(wohnungPlayerG && wohnungPlayerG.parentNode){
       wohnungPlayerG.parentNode.appendChild(wohnungPlayerG);
+    }
+    renderWohnungLampLights();
+  }
+  // Aktive Lampen strahlen einen weichen Lichtkegel durchs Nacht-Overlay.
+  // Umgesetzt als schwarze radiale Gradienten in der Mask des Nacht-Rects
+  // (weiß = Overlay bleibt, schwarz = Overlay wird transparent → Licht sichtbar).
+  const wohnungLampLightsG = document.getElementById("wohnungLampLights");
+  function renderWohnungLampLights(){
+    if(!wohnungLampLightsG) return;
+    while(wohnungLampLightsG.firstChild) wohnungLampLightsG.removeChild(wohnungLampLightsG.firstChild);
+    for(let gy=0; gy<WOHNUNG_H; gy++){
+      for(let gx=0; gx<WOHNUNG_W; gx++){
+        if(wohnungGrid[gy][gx] !== "lampe") continue;
+        if(wohnungLampStates[`${gx},${gy}`] === false) continue;   // Lampe aus
+        const cx = WOHNUNG_GX0 + gx * WOHNUNG_CELL + WOHNUNG_CELL/2;
+        const cy = WOHNUNG_GY0 + gy * WOHNUNG_CELL + WOHNUNG_CELL/2;
+        el("circle", { cx, cy, r: 95, fill:"url(#lampGlowGrad)" }, wohnungLampLightsG);
+      }
     }
   }
   // Kollisions-Resolve: schiebt Spieler aus jedem Möbel-Rechteck heraus (Box-Kollision, kleinste Achse).
@@ -9677,7 +10239,7 @@
     activeInvChest       = nearestChest   || null;
     activeCraftingTable  = nearestCraft   || null;
     activeStorageChest   = nearestStorage || null;
-    activeLampe          = nearestLamp    || null;
+    activeLampe          = (visitAutoLamps ? null : (nearestLamp || null));
     activeBed            = nearestBed     || null;
     activeStove          = nearestStove   || null;
     activeGhostPillow    = nearestPillow  || null;
@@ -9687,12 +10249,15 @@
   function renderWohnungPaletteItems(){
     wohnungPaletteItems.innerHTML = "";
     for(const def of WOHNUNG_ITEMS){
+      // Nie in der Palette anzeigen: interne Platzhalter-Items für Multi-Cell-Möbel.
+      if(def.id === "stairsBody") continue;
       // SHOWCASE (Testwelt) = Kreativmodus → alles unbegrenzt, kein Zähler.
-      // Normaler Modus → alle Möbel counter-gated. darkChest hat aktuell keinen
-      // Erwerbsweg und wird darum außerhalb der Testwelt gar nicht gelistet.
+      // Normaler Modus → alle Möbel counter-gated. darkChest und stairs
+      // haben aktuell keinen Erwerbsweg und werden außerhalb der Testwelt nicht gelistet.
       let count = null;   // null = unbegrenzt (Kreativmodus)
       if(!SHOWCASE){
         if(def.id === "darkChest")      continue;   // im normalen Spiel nicht verfügbar
+        if(def.id === "stairs")         continue;   // nur in der Testwelt
         if(def.id === "craftingTable")  count = player.workbenches   || 0;
         if(def.id === "storageChest")   count = player.storageChests || 0;
         if(def.id === "squareChest")    count = player.squareChests  || 0;
@@ -9770,8 +10335,21 @@
     const existing = wohnungGrid[gy][gx];
     if(existing){
       // ---- Entfernen ----
-      // Betten: BEIDE Zellen (Kopf + Fuß) entfernen, egal welche Zelle geklickt wurde.
-      if(existing === "bedTop" || existing === "bedBottom"){
+      // Treppe: ALLE 4 Zellen (Head + 3 Body) entfernen, egal welche Zelle geklickt wurde.
+      if(existing === "stairsHead" || existing === "stairsBody"){
+        // Finde die Head-Zelle: laufe links, bis wir auf stairsHead treffen oder aus dem Grid fallen.
+        let headGx = gx;
+        while(headGx >= 0 && wohnungGrid[gy][headGx] !== "stairsHead"){
+          if(wohnungGrid[gy][headGx] !== "stairsBody") break;
+          headGx--;
+        }
+        // Alle 4 Zellen ab der Head-Position leeren
+        for(let k = 0; k < 4; k++){
+          const cx2 = headGx + k;
+          if(cx2 >= 0 && cx2 < WOHNUNG_W) wohnungGrid[gy][cx2] = null;
+        }
+        // Keine Zähler — nur in SHOWCASE verfügbar
+      } else if(existing === "bedTop" || existing === "bedBottom"){
         const headGy = (existing === "bedTop") ? gy : gy - 1;
         const footGy = headGy + 1;
         if(headGy >= 0 && headGy < WOHNUNG_H)  wohnungGrid[headGy][gx] = null;
@@ -9796,6 +10374,19 @@
       }
     } else {
       // ---- Setzen ----
+      // Treppe: 4 Felder breit. Braucht die geklickte Zelle + 3 Zellen rechts frei.
+      if(wohnungSelected === "stairs"){
+        if(!SHOWCASE) return;   // nur in der Testwelt
+        for(let k = 0; k < 4; k++){
+          const cx2 = gx + k;
+          if(cx2 >= WOHNUNG_W)                return;   // rechts kein Platz
+          if(wohnungGrid[gy][cx2] !== null)   return;   // Zelle belegt
+        }
+        wohnungGrid[gy][gx] = "stairsHead";
+        for(let k = 1; k < 4; k++) wohnungGrid[gy][gx + k] = "stairsBody";
+        renderWohnungGrid();
+        return;
+      }
       // Bett: 2 Felder hoch. Braucht die geklickte Zelle + die Zelle direkt darunter.
       // Öffnet einen Farbwähler; die eigentliche Platzierung passiert in placeBedWithColor.
       if(wohnungSelected === "bed"){
@@ -10156,6 +10747,18 @@
     else if(cyc < CYCLE-FADE) darkness = MAXDARK;
     else                      darkness = MAXDARK * (1-(cyc-(CYCLE-FADE))/FADE);
     if(wohnungNightEl) wohnungNightEl.setAttribute("opacity", darkness.toFixed(3));
+    // Auto-Lampen im Besuchsmodus (z.B. Sömkeds rechtes Haus): nachts an, tagsüber aus.
+    if(inWohnung && wohnungVisitMode && visitAutoLamps){
+      const nightNow = cyc >= DAY;
+      if(nightNow !== lastVisitLampNight){
+        lastVisitLampNight = nightNow;
+        for(let gy=0; gy<WOHNUNG_H; gy++)
+          for(let gx=0; gx<WOHNUNG_W; gx++)
+            if(wohnungGrid[gy][gx] === "lampe")
+              wohnungLampStates[`${gx},${gy}`] = nightNow;
+        if(typeof renderWohnungGrid === "function") renderWohnungGrid();
+      }
+    }
   }
   function closeWohnung(){
     inWohnung = false;
@@ -10178,6 +10781,11 @@
         if(visitFireNPC.g && visitFireNPC.g.parentNode) visitFireNPC.g.remove();
         visitFireNPC = null;
       }
+      // Boss-Waldtierchen (Sömked) entfernen
+      if(visitBossCrystalNPC){
+        if(visitBossCrystalNPC.g && visitBossCrystalNPC.g.parentNode) visitBossCrystalNPC.g.remove();
+        visitBossCrystalNPC = null;
+      }
       // Besuchsmodus: eigene Wohnungs-Daten wiederherstellen, Palette wieder zeigen
       if(savedGridForVisit){
         for(let gy=0; gy<WOHNUNG_H; gy++)
@@ -10193,6 +10801,8 @@
       savedBedColorsForVisit = null;
       if(wohnungPaletteEl) wohnungPaletteEl.style.display = "";
       wohnungVisitMode = false;
+      visitAutoLamps = false;
+      lastVisitLampNight = null;
       // Zurück auf die Welt-Position vor dem Besuch (unter dem 3. Dorfhaus)
       if(visitExitPos){
         player.x = visitExitPos.x;
@@ -10209,7 +10819,11 @@
   }
   // Betritt die feste Wohnung des 3. Dorfhauses. Sichert vorher die eigene Wohnung
   // (Grid + Lampen-Zustände + Bett-Farben) und lädt den vorgefertigten Layout-Code.
-  function openWohnungVisit(){
+  function openWohnungVisit(centerObj){
+    centerObj = centerObj || rightHouseCenter;
+    const code   = centerObj.code || RIGHT_HOUSE_WOHNUNG_CODE;
+    visitAutoLamps    = centerObj.autoLamp === true;
+    lastVisitLampNight = null;
     // Eigene Wohnung sichern (Deep-copy Grid, Shallow-Copy der State-Maps)
     savedGridForVisit       = wohnungGrid.map(row => row.slice());
     savedLampStatesForVisit = Object.assign({}, wohnungLampStates);
@@ -10221,7 +10835,7 @@
     for(const k in wohnungLampStates) delete wohnungLampStates[k];
     for(const k in wohnungBedColors) delete wohnungBedColors[k];
     // Vorgefertigten Wohnungs-Code einladen
-    const res = deserializeWohnung(RIGHT_HOUSE_WOHNUNG_CODE);
+    const res = deserializeWohnung(code);
     if(res.ok){
       for(let gy=0; gy<WOHNUNG_H; gy++)
         for(let gx=0; gx<WOHNUNG_W; gx++)
@@ -10229,7 +10843,7 @@
     }
     // Modus + Rückkehrposition
     wohnungVisitMode = true;
-    visitExitPos = { x: rightHouseCenter.x, y: rightHouseCenter.entryY };
+    visitExitPos = { x: centerObj.x, y: centerObj.entryY };
     // Möbel-Panel komplett ausblenden (kein Bau/Import/Export im Besuchsmodus)
     if(wohnungPaletteEl) wohnungPaletteEl.style.display = "none";
     // UI wie üblich öffnen
@@ -10248,9 +10862,26 @@
     updateWohnungNight();
     // Geist des Spielers auch in der Visit-Wohnung
     createGhostNPC();
-    // Lilanes Feuer im Interior: nur wenn's draußen ins Haus reingegangen ist.
-    // Bett-Position aus dem Layout ableiten (Grid-Zelle des Kopfteils).
-    if(firePet && firePet.hidden){
+    // Boss-Waldtierchen nur in Sömkeds rechtem Wohnraum, und nur nachts (dann hält er Wache).
+    // Tagsüber ist er draußen im Dorf (siehe soemkedBoss).
+    {
+      const cycNow = gameTime % CYCLE;
+      const nightNow = cycNow >= DAY;
+      if(centerObj === smRightHouseCenter && nightNow){
+        const parent = wohnungPlayerG.parentNode;
+        const bg = el("g", { style:"pointer-events:none" }, parent);
+        parent.insertBefore(bg, wohnungPlayerG);
+        const bx = WOHNUNG_GX0 + 5 * WOHNUNG_CELL;
+        const by = WOHNUNG_GY0 + 3 * WOHNUNG_CELL;
+        bg.setAttribute("transform", `translate(${bx} ${by})`);
+        drawBossCrystalCreature(bg, 1.74);
+        visitBossCrystalNPC = { g: bg, x: bx, y: by };
+      }
+    }
+    // Lilanes Feuer im Interior: nur wenn's draußen ins Haus reingegangen ist,
+    // UND das aktuell betretene Haus tatsächlich sein Zuhause ist (Goonhausen-rightHouse).
+    // Ohne diesen Check würde das Feuer auch in Sömkeds rechtem Haus auftauchen.
+    if(firePet && firePet.hidden && centerObj === rightHouseCenter){
       let bedHead = null;
       for(let gy=0; gy<WOHNUNG_H && !bedHead; gy++){
         for(let gx=0; gx<WOHNUNG_W && !bedHead; gx++){
@@ -11833,7 +12464,8 @@
     }
     // Sömked (Area-2-Dorf): drei hohe Häuser mit farbigen Dächern (rein visuell, kein Label).
     // Immer sichtbar zur Orientierung, analog zum Goonhausen-Marker.
-    {
+    // Nur zeichnen, wenn Sömked tatsächlich platziert wurde (SHOWCASE hat keins).
+    if(SM_CX !== null && SM_CY !== null){
       const SMhw = 120, SMhh = 200;   // Karten-Haus-Maße (etwas dominanter als reales tallHouse für gute Sichtbarkeit)
       const SMroofH = 80;
       const houses = [
@@ -12092,10 +12724,14 @@
     if(e.code==="Space" && nearTherme && !inTherme && !inShop && !inSellShop && !inInventory && !inMap && !dead && !cutsceneActive){ e.preventDefault(); openTherme(); }
     else if(e.code==="Space" && nearWohnung && !inWohnung && !inTherme && !inShop && !inSellShop && !inInventory && !inMap && !dead && !cutsceneActive){ e.preventDefault(); openWohnung(); }
     else if(e.code==="Escape" && inWohnung){ closeWohnung(); }
-    else if(e.code==="Space" && nearShop && !inShop && !inSellShop && !dead){ e.preventDefault(); openShop(); }
-    else if(e.code==="Space" && nearSellShop && !inShop && !inSellShop && !dead){ e.preventDefault(); openSellShop(); }
+    else if(e.code==="Space" && nearShop && !inShop && !inSellShop && !inSupermarkt && !dead){ e.preventDefault(); openShop(); }
+    else if(e.code==="Space" && nearSellShop && !inShop && !inSellShop && !inSupermarkt && !dead){ e.preventDefault(); openSellShop(); }
+    else if(e.code==="Space" && nearSupermarkt && !inShop && !inSellShop && !inSupermarkt && !inGunsmith && !dead){ e.preventDefault(); openSupermarkt(); }
+    else if(e.code==="Space" && nearGunsmith && !inShop && !inSellShop && !inSupermarkt && !inGunsmith && !dead){ e.preventDefault(); openGunsmith(); }
     else if(e.code==="Escape" && inShop){ closeShop(); }
     else if(e.code==="Escape" && inSellShop){ closeSellShop(); }
+    else if(e.code==="Escape" && inSupermarkt){ closeSupermarkt(); }
+    else if(e.code==="Escape" && inGunsmith){ closeGunsmith(); }
     else if(e.code==="Escape" && inInventory){ closeInventory(); }
     else if(e.code==="Escape" && inTrader){ closeTrader(); }
     else if(e.code==="KeyE" && nearTrader && !inTrader && !dead && !inShop && !inSellShop && !inInventory && !inMap && !inCrystalOffer && !inTherme && !cutsceneActive){ openTrader(); }
@@ -12106,6 +12742,10 @@
     }
     else if(e.code==="KeyE" && nearRightHouse && !inWohnung && !inTrader && !inShop && !inSellShop && !inInventory && !inMap && !inCrystalOffer && !inTherme && !inBootsHaendler && !inBaummarkt && !dead && !cutsceneActive){
       openWohnungVisit();
+    }
+    else if(e.code==="Space" && nearSmRightHouse && !inWohnung && !inTrader && !inShop && !inSellShop && !inInventory && !inMap && !inCrystalOffer && !inTherme && !inBootsHaendler && !inBaummarkt && !inSupermarkt && !inGunsmith && !dead && !cutsceneActive){
+      e.preventDefault();
+      openWohnungVisit(smRightHouseCenter);
     }
     else if(e.code==="Escape" && inBaummarkt){ closeBaummarktShop(); }
     else if(e.code==="Escape" && inBootsHaendler){ closeBootsHaendler(); }
@@ -14142,6 +14782,19 @@
         }
       }
     }
+    // Sömkeds rechtes Haus: analog zum Goonhausen-rightHouse.
+    if(smRightHouseCenter && smRightHouseCenter.hintG){
+      const wasNearSmRH = nearSmRightHouse;
+      nearSmRightHouse = Math.hypot(player.x - smRightHouseCenter.x, player.y - smRightHouseCenter.y) < 70;
+      if(nearSmRightHouse !== wasNearSmRH){
+        smRightHouseCenter.hintG.style.display = nearSmRightHouse ? "" : "none";
+        if(smRightHouseCenter.darkDoor) smRightHouseCenter.darkDoor.style.display = nearSmRightHouse ? "" : "none";
+        if(smRightHouseCenter.door){
+          smRightHouseCenter.door.setAttribute("transform",
+            nearSmRightHouse ? "translate(-9 0) scale(0.22 1) translate(9 0)" : "");
+        }
+      }
+    }
 
     // „Haus mit Wohnung": Hinweis „Leertaste zum Betreten" bei Nähe — nur wenn die
     // Wohnung durch die Waldtierchen-Quest freigeschaltet wurde. Vorher bleibt die
@@ -14161,22 +14814,45 @@
     }
 
     // Shop-Tür: öffnet sich + Hinweis, wenn man davor steht.
-    // Sowohl Goonhausen-Shop als auch Sömked-Shop lösen denselben `nearShop`-Trigger aus.
-    // Alle Shop-Türen bekommen die gleiche Öffnungs-/Zu-Animation, je nachdem ob DIESE Tür gerade nah ist.
+    // Türen von Goonhausen-Shop, Sömked-Supermarkt und den anderen Sömked-Läden werden hier iteriert.
+    // Je nach `type` löst Nähe entweder den Goonhausen-Shop oder den Supermarkt aus (oder gar nichts).
     const allShopDoors = [
-      { doorX: shop.doorX, doorY: shop.doorY, door: shop.door, darkDoor: shop.darkDoor }
+      { doorX: shop.doorX, doorY: shop.doorY, door: shop.door, darkDoor: shop.darkDoor, type: "shop" }
     ].concat(typeof soemkedShops !== "undefined" ? soemkedShops : []);
-    let anyNear = false;
+    let nearShopFlag = false, nearSupermarktFlag = false, nearGunsmithFlag = false;
     for(const s of allShopDoors){
       const nearThis = Math.hypot(player.x - s.doorX, player.y - s.doorY) < 52;
-      if(nearThis) anyNear = true;
+      if(nearThis){
+        if(s.type === "shop")       nearShopFlag = true;
+        if(s.type === "supermarkt") nearSupermarktFlag = true;
+        if(s.type === "gunsmith")   nearGunsmithFlag = true;
+      }
       s.darkDoor.style.display = nearThis ? "" : "none";
       s.door.setAttribute("transform", nearThis ? "translate(-9 0) scale(0.22 1) translate(9 0)" : "");
     }
-    nearShop = anyNear;
+    nearShop = nearShopFlag;
     if(nearShop !== shopWasNear){
       shopWasNear = nearShop;
       shopHint.style.display = nearShop ? "" : "none";
+    }
+    nearSupermarkt = nearSupermarktFlag;
+    if(nearSupermarkt !== supermarktWasNear){
+      supermarktWasNear = nearSupermarkt;
+      // Eigenes Hint-Overlay am Supermarkt (siehe smShopHint in buildSoemked).
+      for(const s of allShopDoors){
+        if(s.type === "supermarkt" && s.hint){
+          s.hint.style.display = nearSupermarkt ? "" : "none";
+        }
+      }
+    }
+    nearGunsmith = nearGunsmithFlag;
+    if(nearGunsmith !== gunsmithWasNear){
+      gunsmithWasNear = nearGunsmith;
+      for(const s of allShopDoors){
+        if(s.type === "gunsmith" && s.hint){
+          s.hint.style.display = nearGunsmith ? "" : "none";
+        }
+      }
     }
     // Verkaufs-Haus-Tür: gleiches Muster
     nearSellShop = Math.hypot(player.x-sellHouse.doorX, player.y-sellHouse.doorY) < 52;
@@ -14206,12 +14882,14 @@
       c.hint.style.display = near ? "" : "none";
       if(near) activeChest = c;
     }
-    // Inventar-Truhe (schwarzblau)
+    // Inventar-Truhen (schwarzblau) — Goonhausen + Sömked, nächste gewinnt
     activeInvChest = null;
-    if(invChest){
-      const near = Math.hypot(player.x-invChest.x, player.y-invChest.y) < 52;
-      invChest.hint.style.display = (near && !inInventory) ? "" : "none";
-      if(near) activeInvChest = invChest;
+    let bestInvDist = Infinity;
+    for(const ic of invChests){
+      const d = Math.hypot(player.x-ic.x, player.y-ic.y);
+      const near = d < 52;
+      ic.hint.style.display = (near && !inInventory) ? "" : "none";
+      if(near && d < bestInvDist){ bestInvDist = d; activeInvChest = ic; }
     }
 
     // Nacht-Gegner spawnen / bei Tag verschwinden — im SHOWCASE komplett aus.
@@ -14220,7 +14898,7 @@
     gatesClosed = night;                 // Tore schließen nachts
     if(!SHOWCASE && night){
       spawnTimer -= dt;
-      if(spawnTimer<=0 && enemies.length<10){
+      if(spawnTimer<=0 && enemies.length<100){
         const roll=Math.random();
         // In der ERSTEN Nacht (dayIndex 0) keine Tintengeister — würde ein Tintengeist gerollt, wird stattdessen ein Zombie gespawnt.
         const dayIdx = Math.floor(gameTime / CYCLE);
@@ -14241,7 +14919,7 @@
           if(pick === "skinwalker"){
             // Rudel aus 1–3 Skinwalkern, jeweils an eigener Zufalls-Position.
             const packSize = 1 + Math.floor(Math.random() * 3);
-            for(let k = 0; k < packSize && enemies.length < 10; k++){
+            for(let k = 0; k < packSize && enemies.length < 100; k++){
               spawnEnemy("skinwalker");
             }
           } else {
@@ -14358,6 +15036,57 @@
         wohnungCrystal.hint.style.display   = (nearWC && !speakingWC) ? "" : "none";
         wohnungCrystal.speech.style.display = speakingWC ? "" : "none";
       }
+    }
+
+    // Sömked-Waldtierchen — Tag/Nacht-Verhalten (unabhängig vom crystalDoor-Block oben):
+    // * Tagsüber wandern sie im `zone`-Rechteck (kurze Pausen zwischen Zielen).
+    // * Nachts laufen sie zur Tür des rechten Wohnhauses (homeDoor…) und werden dort versteckt.
+    // * Morgens kommen sie wieder raus.
+    if(soemkedCrystals.length){
+      const heading = cyc >= DAY - FADE && cyc < CYCLE - FADE;
+      for(const c of soemkedCrystals){
+        let tx, ty;
+        if(heading){
+          tx = c.homeDoorX; ty = c.homeDoorY;
+        } else {
+          if(!c.wanderTarget || Math.hypot(c.x - c.wanderTarget.x, c.y - c.wanderTarget.y) < 6){
+            if(c.wanderPause <= 0){
+              c.wanderTarget = {
+                x: rand(c.zone.x0, c.zone.x1),
+                y: rand(c.zone.y0, c.zone.y1)
+              };
+              c.wanderPause = rand(1.0, 3.0);
+            } else {
+              c.wanderPause -= dt;
+            }
+          }
+          tx = c.wanderTarget ? c.wanderTarget.x : c.x;
+          ty = c.wanderTarget ? c.wanderTarget.y : c.y;
+        }
+        const dx = tx - c.x, dy = ty - c.y, d = Math.hypot(dx,dy);
+        if(d > 0.5){
+          const step = Math.min(d, 40*dt);
+          c.x += dx/d * step;
+          c.y += dy/d * step;
+        }
+        const insideNow = heading && Math.hypot(c.x - c.homeDoorX, c.y - c.homeDoorY) < 2.5;
+        if(insideNow !== c.hidden){
+          c.hidden = insideNow;
+          c.g.style.display = insideNow ? "none" : "";
+          const si = solids.indexOf(c.solid);
+          if(insideNow && si >= 0) solids.splice(si, 1);
+          else if(!insideNow && si < 0) solids.push(c.solid);
+        }
+        c.solid.x = c.x;
+        c.solid.y = c.y + 3 * c.size;
+        c.g.setAttribute("transform", `translate(${c.x.toFixed(1)} ${c.y.toFixed(1)}) scale(${c.size})`);
+      }
+    }
+
+    // Sömked-Boss-Waldtierchen: tagsüber steht er draußen, nachts ist er drin (unsichtbar in der Welt).
+    if(soemkedBoss){
+      const nightNow = cyc >= DAY;
+      soemkedBoss.g.style.display = nightNow ? "none" : "";
     }
 
     // Lilanes Feuer: nachts ins rechte Haus, tagsüber zurück auf den Platz + Heil-Interaktion
